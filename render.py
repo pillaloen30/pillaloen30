@@ -310,6 +310,31 @@ def raise_question_pitch(samples):
     return result
 
 
+def slow_deducirlo_ending(encoder, samples):
+    """Alarga el «cirlo» de la voz de Piper conservando su entonación."""
+    peak = max(map(abs, samples), default=0)
+    if not peak:
+        return samples
+    threshold = max(1, peak * .025)
+    end = next(i for i in range(len(samples)-1, -1, -1) if abs(samples[i]) >= threshold)
+    start = max(0, end-round(.34*AUDIO_RATE))
+    stop = min(len(samples), end+round(.035*AUDIO_RATE))
+    tempo = .68
+    tail = samples[start:stop]
+    pcm = subprocess.check_output([
+        encoder, "-v", "error", "-f", "s16le", "-ar", str(AUDIO_RATE), "-ac", "1", "-i", "pipe:0",
+        "-af", f"apad=pad_dur=0.08,atempo={tempo}", "-f", "s16le", "pipe:1",
+    ], input=tail.tobytes())
+    stretched = array("h")
+    stretched.frombytes(pcm)
+    del stretched[round(len(tail)/tempo):]
+    blend = min(round(.015*AUDIO_RATE), len(tail), len(stretched))
+    for index in range(blend):
+        weight = index/blend
+        stretched[index] = round(tail[index]*(1-weight) + stretched[index]*weight)
+    return samples[:start] + stretched + samples[stop:]
+
+
 def synthesize(encoder, model, item, workspace):
     from piper import PiperVoice, SynthesisConfig
 
@@ -326,12 +351,18 @@ def synthesize(encoder, model, item, workspace):
         samples.frombytes(pcm)
         return samples
 
+    def spoken_question(verb):
+        samples = raise_question_pitch(speech(question(item, verb), 1.20))
+        if item["type"] == "sequence":
+            samples = slow_deducirlo_ending(encoder, samples)
+        return samples
+
     middle = item.get("look_seconds", 0) + .6 if item.get("after") else 10.3
     opening, hint = item["voice"]
     introduction = speech(opening, .93)
-    first_question = raise_question_pitch(speech(question(item, "Puedes"), 1.20))
+    first_question = spoken_question("Puedes")
     stop = speech("¡Tiempo!", 1.25)
-    final_question = raise_question_pitch(speech(question(item, "Pudiste"), 1.20))
+    final_question = spoken_question("Pudiste")
     first_pause_end = .15 + len(introduction)/AUDIO_RATE + .24
     after_question = first_pause_end + len(first_question)/AUDIO_RATE + .18
     after_stop = REVEAL + len(stop)/AUDIO_RATE + .25
