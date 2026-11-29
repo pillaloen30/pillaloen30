@@ -1,0 +1,102 @@
+name: Reto diario
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+      timezone: 'Europe/Madrid'
+  workflow_dispatch:
+    inputs:
+      publish_social:
+        description: 'Programar también el vídeo en Instagram y TikTok'
+        type: boolean
+        default: false
+
+concurrency:
+  group: reto-diario
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      day: ${{ steps.day.outputs.value }}
+      challenge: ${{ steps.render.outputs.challenge }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+        id: pages
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          python -m pip install -r requirements.txt
+      - id: day
+        env:
+          TZ: Europe/Madrid
+        run: echo "value=$(date +%F)" >> "$GITHUB_OUTPUT"
+      - id: render
+        env:
+          DAY: ${{ steps.day.outputs.value }}
+        run: |
+          python reto.py --date "$DAY"
+          python -c 'import json; print("challenge=" + json.dumps(json.load(open("dist/reto.json"))))' >> "$GITHUB_OUTPUT"
+      - name: Conservar vídeos recientes para las publicaciones en cola
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+          DAY: ${{ steps.day.outputs.value }}
+        run: |
+          for offset in $(seq 1 7); do
+            file="reto-$(date -u -d "$DAY -$offset days" +%F).mp4"
+            target="dist/videos/$file"
+            status=$(curl -sS -L --retry 2 --max-time 45 -o "$target.tmp" -w '%{http_code}' "${BASE_URL%/}/videos/$file")
+            case "$status" in
+              200) mv "$target.tmp" "$target" ;;
+              404) rm "$target.tmp" ;;
+              *) echo "::error::GitHub Pages devolvió HTTP $status para $file"; exit 1 ;;
+            esac
+          done
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
+
+  social:
+    needs: [build, deploy]
+    if: vars.AUTO_PUBLICAR == 'true' && (github.event_name == 'schedule' || inputs.publish_social)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Programar en Buffer
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_ORGANIZATION: ${{ vars.BUFFER_ORGANIZATION }}
+          BUFFER_INSTAGRAM_CHANNEL: ${{ vars.BUFFER_INSTAGRAM_CHANNEL }}
+          BUFFER_TIKTOK_CHANNEL: ${{ vars.BUFFER_TIKTOK_CHANNEL }}
+          SITE_URL: ${{ needs.deploy.outputs.url }}
+          DAY: ${{ needs.build.outputs.day }}
+          CHALLENGE: ${{ needs.build.outputs.challenge }}
+        run: |
+          mkdir -p dist
+          printf '%s\n' "$CHALLENGE" > dist/reto.json
+          python3 buffer_post.py --site "$SITE_URL" --date "$DAY"
