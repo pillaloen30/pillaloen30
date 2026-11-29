@@ -285,54 +285,31 @@ def soundtrack(path, narration):
         audio.writeframes(samples.tobytes())
 
 
-def raise_question_pitch(samples):
-    """Eleva el tono de la última parte audible de la pregunta."""
+def raise_question_pitch(encoder, samples):
+    """Eleva el tono al final de la pregunta sin cambiar su duración."""
     peak = max(map(abs, samples), default=0)
     if not peak:
         return samples
     threshold = max(1, peak * .025)
-    voiced_end = next(i for i in range(len(samples)-1, -1, -1) if abs(samples[i]) >= threshold)
-    start = max(0, voiced_end-round(.44*AUDIO_RATE))
-    stop = min(len(samples)-1, voiced_end+round(.03*AUDIO_RATE))
-    if stop <= start:
-        return samples
-
-    result = samples[:start]
-    position = float(start)
-    while position < stop:
-        index = int(position)
-        fraction = position-index
-        result.append(round(samples[index] * (1-fraction) + samples[index+1] * fraction))
-        progress = min(1, (position-start) / max(1, voiced_end-start))
-        # La pendiente comienza suavemente y sube dos semitonos y medio.
-        position += 2 ** (2.5 * progress * progress / 12)
-    result.extend(samples[stop:])
-    return result
-
-
-def slow_deducirlo_ending(encoder, samples):
-    """Alarga el «cirlo» de la voz de Piper conservando su entonación."""
-    peak = max(map(abs, samples), default=0)
-    if not peak:
-        return samples
-    threshold = max(1, peak * .025)
-    end = next(i for i in range(len(samples)-1, -1, -1) if abs(samples[i]) >= threshold)
-    start = max(0, end-round(.34*AUDIO_RATE))
-    stop = min(len(samples), end+round(.035*AUDIO_RATE))
-    tempo = .68
-    tail = samples[start:stop]
+    voiced_end = next(i for i in range(len(samples)-1, -1, -1) if abs(samples[i]) >= threshold)/AUDIO_RATE
+    start = max(0, voiced_end-.44)
+    commands = []
+    for step in range(1, 11):
+        progress = step/10
+        time = start + (voiced_end-start)*progress
+        pitch = 2 ** (2.5 * progress**2 / 12)
+        commands.append(f"{time:.5f} rubberband pitch {pitch:.6f}")
+    filters = (
+        "apad=pad_dur=0.12,asetnsamples=n=512:p=0,"
+        f"asendcmd=c='{';'.join(commands)}',rubberband=tempo=1:formant=preserved:pitchq=consistency"
+    )
     pcm = subprocess.check_output([
         encoder, "-v", "error", "-f", "s16le", "-ar", str(AUDIO_RATE), "-ac", "1", "-i", "pipe:0",
-        "-af", f"apad=pad_dur=0.08,atempo={tempo}", "-f", "s16le", "pipe:1",
-    ], input=tail.tobytes())
-    stretched = array("h")
-    stretched.frombytes(pcm)
-    del stretched[round(len(tail)/tempo):]
-    blend = min(round(.015*AUDIO_RATE), len(tail), len(stretched))
-    for index in range(blend):
-        weight = index/blend
-        stretched[index] = round(tail[index]*(1-weight) + stretched[index]*weight)
-    return samples[:start] + stretched + samples[stop:]
+        "-af", filters, "-f", "s16le", "pipe:1",
+    ], input=samples.tobytes())
+    pitched = array("h")
+    pitched.frombytes(pcm)
+    return pitched[:len(samples)]
 
 
 def synthesize(encoder, model, item, workspace):
@@ -340,10 +317,13 @@ def synthesize(encoder, model, item, workspace):
 
     voice = PiperVoice.load(str(model))
     audio = workspace / "narration.wav"
+    config = SynthesisConfig(length_scale=1.0)
+    filters = subprocess.check_output([encoder, "-hide_banner", "-filters"], text=True)
+    can_raise_pitch = " rubberband " in filters
 
-    def speech(sentence, length_scale):
+    def speech(sentence):
         with wave.open(str(audio), "wb") as output:
-            voice.synthesize_wav(sentence, output, syn_config=SynthesisConfig(length_scale=length_scale))
+            voice.synthesize_wav(sentence, output, syn_config=config)
         pcm = subprocess.check_output([
             encoder, "-v", "error", "-i", str(audio), "-ac", "1", "-ar", str(AUDIO_RATE), "-f", "s16le", "-",
         ])
@@ -352,23 +332,21 @@ def synthesize(encoder, model, item, workspace):
         return samples
 
     def spoken_question(verb):
-        samples = raise_question_pitch(speech(question(item, verb), 1.20))
-        if item["type"] == "sequence":
-            samples = slow_deducirlo_ending(encoder, samples)
-        return samples
+        samples = speech(question(item, verb))
+        return raise_question_pitch(encoder, samples) if can_raise_pitch else samples
 
     middle = item.get("look_seconds", 0) + .6 if item.get("after") else 10.3
     opening, hint = item["voice"]
-    introduction = speech(opening, .93)
+    introduction = speech(opening)
     first_question = spoken_question("Puedes")
-    stop = speech("¡Tiempo!", 1.25)
+    stop = speech("¡Tiempo!")
     final_question = spoken_question("Pudiste")
     first_pause_end = .15 + len(introduction)/AUDIO_RATE + .24
     after_question = first_pause_end + len(first_question)/AUDIO_RATE + .18
     after_stop = REVEAL + len(stop)/AUDIO_RATE + .25
     return [
         (.15, introduction), (first_pause_end, first_question),
-        (max(middle, after_question), speech(hint, .93)),
+        (max(middle, after_question), speech(hint)),
         (REVEAL, stop), (after_stop, final_question),
     ]
 
