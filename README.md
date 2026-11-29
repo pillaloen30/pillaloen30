@@ -1,2 +1,56 @@
-# pillaloen30
-Un reto visual nuevo cada día. Web jugable y generador de vídeos de 30 segundos.
+# Píllalo en 30
+
+Un reto visual nuevo cada día. La web permite jugar durante 30 segundos y compartir el resultado. El vídeo vertical dura 30 segundos e incluye cuenta atrás, un sonido original y la solución. El generador alterna entre encontrar al intruso, completar una serie y memorizar un tablero.
+
+## Identidad
+
+- Nombre visible en las dos redes. **Píllalo en 30**
+- Usuario propuesto. **@pillaloen30**. Si ya está ocupado, prueba **@pillalo.en30** en las dos redes.
+- Bio para Instagram. **¿Lo pillas antes de que salga la solución? ⚡ Un reto visual al día. Comenta tu tiempo ↓**
+- Bio para TikTok. **Un reto visual al día ⚡ ¿Lo pillas antes de la solución?**
+- Avatar. Abre `site/avatar.svg`. En el paquete también se incluye en PNG para subirlo directamente.
+
+## Abrir las cuentas
+
+1. Crea un correo dedicado al proyecto. Usa el gestor de contraseñas del sistema para el correo y cada servicio. Guarda también los códigos de recuperación en el gestor.
+2. Crea el perfil de [Instagram](https://www.instagram.com/accounts/emailsignup/) y cámbialo a **Profesional → Creador** desde la configuración. Crea también el perfil de [TikTok](https://www.tiktok.com/signup). Conecta cada uno desde [Buffer](https://buffer.com/) iniciando sesión en la propia red.
+3. Crea una [organización gratuita de GitHub](https://github.com/organizations/plan) desde tu cuenta personal si quieres que la marca tenga un espacio propio. Crea allí un repositorio público nuevo, `pillaloen30`. GitHub permite una sola cuenta personal gratuita por persona. También puedes usar un repositorio público en tu cuenta actual.
+
+## Hacer funcionar la web
+
+1. Sube los archivos del proyecto a la rama principal del repositorio. Incluye el directorio `.github/workflows`.
+2. En el repositorio abre **Settings → Pages** y elige **GitHub Actions** como fuente. En **Actions → Reto diario → Run workflow**, deja desactivada la publicación en redes para la primera prueba.
+3. Abre el enlace de `github-pages` que aparece en la ejecución. Comprueba el juego y el vídeo. La tarea diaria se inicia a las 04:23 en España peninsular para tener lista incluso la publicación más temprana. GitHub puede retrasar una ejecución programada y pausa la programación si el repositorio público pasa 60 días sin actividad.
+
+## Activar la programación de redes
+
+1. En [Buffer](https://buffer.com/) confirma que el perfil de Instagram Creador y el de TikTok publican automáticamente con MP4. Usa el plan gratuito, que admite hasta tres canales y diez publicaciones en cola por canal.
+2. Genera una clave personal de la [API de Buffer](https://publish.buffer.com/settings/api) en su apartado de configuración. Guárdala como **secreto** de GitHub Actions con el nombre `BUFFER_API_KEY` desde **Settings → Secrets and variables → Actions**. El token vive en ese secreto. El repositorio contiene únicamente el nombre de la variable.
+3. Para identificar los perfiles sin compartir la clave, ejecuta `python buffer_post.py --list-channels` con `BUFFER_API_KEY` disponible en el entorno desde tu gestor de contraseñas. El comando solo muestra el nombre y el identificador de las organizaciones y canales.
+4. En **Settings → Secrets and variables → Actions → Variables**, configura `BUFFER_ORGANIZATION`, `BUFFER_INSTAGRAM_CHANNEL` y `BUFFER_TIKTOK_CHANNEL` con esos identificadores.
+5. Después de ver el vídeo piloto, crea la variable `AUTO_PUBLICAR` con el valor `true`. En una prueba manual marca también **Programar también el vídeo en Instagram y TikTok**. Comprueba las dos colas en Buffer.
+6. El generador programa una publicación diaria por canal, según la tabla. Si faltan cinco minutos o menos para una franja, se omite ese turno del canal. El sitio conserva los vídeos de siete días anteriores para que Buffer pueda descargarlos cuando publique. Para pausar nuevas publicaciones, cambia `AUTO_PUBLICAR` a `false`. Puedes gestionar en Buffer los vídeos que ya estén en cola.
+
+| Día (hora peninsular) | Instagram Reels | TikTok |
+| --- | ---: | ---: |
+| Lunes | 19:00 | 13:00 |
+| Martes | 19:00 | 20:00 |
+| Miércoles | 18:00 | 21:00 |
+| Jueves | 20:00 | 13:00 |
+| Viernes | 22:00 | 18:00 |
+| Sábado | 21:00 | 17:00 |
+| Domingo | 21:00 | 09:00 |
+
+Los horarios son una hipótesis inicial para España basada en los estudios de [Instagram](https://buffer.com/resources/when-is-the-best-time-to-post-on-instagram/) y [TikTok](https://buffer.com/resources/best-time-to-post-on-tiktok/) de Buffer y en la [franja de visualizaciones de TikTok](https://metricool.com/wp-content/uploads/tiktok-study-2026-ES.pdf) de Metricool. Tras cuatro semanas, compara vistas y, si están disponibles, el porcentaje de reproducciones completas y las veces que se comparte cada vídeo. Compara por red y por tipo de reto a la misma edad de publicación. Ajusta la tabla `POSTING_HOURS` en `buffer_post.py` cuando tengas resultados de tus propios perfiles.
+
+## Ejecutar en local
+
+Requisitos. Python 3.12 o compatible, FFmpeg y las fuentes DejaVu Sans. En Linux se pueden instalar con el paquete `fonts-dejavu-core`. Si usas Windows, instala FFmpeg y las fuentes e indica su carpeta mediante `RETO_FONT_DIR`.
+
+```shell
+python -m pip install -r requirements.txt
+python reto.py --date 2026-11-29 --preview
+python -m http.server 8080 --directory dist
+```
+
+Abre [localhost:8080](http://localhost:8080) para jugar. El MP4, la imagen opcional y la web quedan en `dist/`. Generar el contenido no llama a ninguna API de IA. Puedes cambiar la fecha para ver otros retos.
