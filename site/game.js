@@ -18,30 +18,35 @@ function setPhase(next) {
   elements.play.replaceChildren();
   const memory = challenge.type === "memory";
   const finished = next === "done";
-  const hidden = memory && next === "solve";
+  const changedBoard = Boolean(challenge.after);
+  const hidden = next === "mask" || (memory && !changedBoard && next === "solve");
+  const columns = challenge.columns ?? 4;
+  const sequence = challenge.type === "sequence";
   elements.instruction.textContent = memory && next === "look"
-    ? "Tienes 6 segundos para memorizar las casillas."
+    ? `Tienes ${challenge.look_seconds ?? 6} segundos para memorizar las casillas.`
     : challenge.prompt;
   const board = document.createElement("div");
-  board.className = challenge.type === "sequence" ? "board sequence" : "board";
-  challenge.symbols.forEach((shape, index) => {
-    const coordinate = challenge.type === "sequence" ? "" : "ABCD"[index % 4] + (Math.floor(index / 4) + 1);
-    const odd = challenge.type === "odd";
+  board.className = "board";
+  board.style.setProperty("--columns", sequence && !challenge.columns ? 6 : columns);
+  const symbols = changedBoard && next !== "look" ? challenge.after : challenge.symbols;
+  symbols.forEach((shape, index) => {
+    const coordinate = sequence ? "" : "ABCDEF"[index % columns] + (Math.floor(index / columns) + 1);
+    const pickCell = challenge.type === "odd" || changedBoard;
     const target = memory && index === challenge.target && (hidden || finished);
-    const tile = makeTile(hidden ? "" : shape, coordinate, odd && next === "solve");
+    const tile = makeTile(hidden ? "" : shape, coordinate, pickCell && next === "solve");
     if (target) {
       tile.classList.add("focus");
       if (hidden) tile.append("?");
     }
-    if (odd) {
+    if (pickCell) {
       tile.addEventListener("click", () => finish(index));
       tile.classList.toggle("correct", finished && index === challenge.answer);
     }
     board.append(tile);
   });
-  if (challenge.type === "sequence") {
+  if (sequence) {
     const empty = makeTile("", "", false);
-    empty.textContent = "?";
+    empty.textContent = finished ? challenge.choices[challenge.answer] : "?";
     board.append(empty);
   }
   elements.play.append(board);
@@ -70,19 +75,21 @@ function makeTile(shape, label, clickable) {
   }
   if (shape) {
     const drawing = document.createElement("span");
-    drawing.className = "shape " + shape;
+    const isNumber = /^\d+$/.test(shape);
+    drawing.className = isNumber ? "tile-number" : "shape " + shape;
+    if (isNumber) drawing.textContent = shape;
     drawing.setAttribute("aria-hidden", "true");
     tile.append(drawing);
-    tile.setAttribute("aria-label", [label, names[shape]].filter(Boolean).join(", "));
+    tile.setAttribute("aria-label", [label, isNumber ? shape : names[shape]].filter(Boolean).join(", "));
   }
   return tile;
 }
 
 function finish(guess) {
-  if (phase !== "solve" && phase !== "look") return;
+  if (!["solve", "look", "mask"].includes(phase)) return;
   clearInterval(timer);
   const elapsed = (performance.now() - startTime) / 1000;
-  const seconds = Math.min(secondsToPlay, Math.round(elapsed));
+  const seconds = Math.min(secondsToPlay, Math.ceil(elapsed));
   const won = guess === challenge.answer && elapsed < secondsToPlay;
   elements.feedback.textContent = won
     ? `¡Lo pillaste en ${seconds} s! La respuesta era ${challenge.solution}.`
@@ -97,10 +104,12 @@ function finish(guess) {
 
 function updateClock() {
   const elapsed = (performance.now() - startTime) / 1000;
+  const lookSeconds = challenge.look_seconds ?? 6;
   const left = Math.max(0, Math.ceil(secondsToPlay - elapsed));
   elements.seconds.textContent = left;
   if (!left) finish(null);
-  else if (phase === "look" && elapsed >= 6) setPhase("solve");
+  else if (phase === "look" && elapsed >= lookSeconds) setPhase(challenge.after ? "mask" : "solve");
+  else if (phase === "mask" && elapsed >= lookSeconds + .55) setPhase("solve");
 }
 
 elements.start.addEventListener("click", () => {
