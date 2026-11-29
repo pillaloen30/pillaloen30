@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#19152b">
+  <meta name="description" content="Un reto visual nuevo cada día. Pon a prueba tu ojo y tu memoria en Píllalo en 30.">
+  <title>Píllalo en 30 · Reto diario</title>
+  <link rel="icon" href="./avatar.svg">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./game.js"></script>
+</head>
+<body>
+  <main>
+    <header class="brand">
+      <img src="./avatar.svg" alt="" width="53" height="53">
+      <p>PÍLLALO<br><strong>EN 30</strong></p>
+    </header>
+    <section class="game" aria-labelledby="title">
+      <div class="meta"><span id="edition">Reto del día</span><span class="time" aria-label="Tiempo restante"><span id="seconds">30</span> s</span></div>
+      <h1 id="title">¿Lo pillas?</h1>
+      <p id="instruction">Cargando el reto…</p>
+      <div id="play"></div>
+      <div class="actions">
+        <button id="start" type="button" hidden>Jugar</button>
+        <button id="share" type="button" hidden>Compartir resultado</button>
+      </div>
+      <p id="feedback" role="status"></p>
+    </section>
+    <a id="watch" hidden>Ver el vídeo del reto <span aria-hidden="true">↗</span></a>
+  </main>
+</body>
+</html>
