@@ -18,6 +18,31 @@ POSTING_HOURS = {
     "instagram": (19, 19, 18, 20, 22, 21, 21),
     "tiktok": (13, 20, 21, 13, 18, 17, 9),
 }
+DESCRIPTIONS = {
+    "odd": (
+        "36 casillas. Solo una tiene el número exacto. ¿En qué segundo lo viste?",
+        "Se parecen tanto que es fácil pasar por encima. ¿Lo encuentras en una sola pasada?",
+        "Fíjate en cada cifra. ¿Cuánto tardaste en dar con la casilla correcta?",
+        "Los números se repiten y uno aparece una sola vez. ¿Lo pillaste antes de la pista?",
+    ),
+    "sequence": (
+        "Hay un truco escondido entre los números. Elige A, B, C o D antes de la pista.",
+        "¿Tu primera respuesta sigue siendo la misma al final? Elige A, B, C o D.",
+        "Siete números y un hueco. ¿Te basta con mirarlos una vez?",
+        "La serie parece saltarse su propia regla. ¿Qué número pondrías en el hueco?",
+    ),
+    "memory": (
+        "Cinco segundos para memorizar 25 figuras. Después cambia una sola casilla. ¿Cuál?",
+        "Memoriza el tablero y elige una casilla cuando vuelva. ¿La acertaste a la primera?",
+        "Mira el tablero antes de que desaparezca. Al volver, una figura ya no es la misma.",
+        "Pon a prueba a quien siempre gana los juegos de memoria. Solo cambia una figura.",
+    ),
+}
+HASHTAGS = {
+    "odd": "#PillaloEn30 #RetoVisual #EncuentraElDiferente",
+    "sequence": "#PillaloEn30 #Acertijo #RetoDeLogica",
+    "memory": "#PillaloEn30 #RetoVisual #RetoDeMemoria",
+}
 
 
 def api(query):
@@ -115,12 +140,18 @@ def queue(organization, channel, item, url, publish_at):
     if already_queued(organization, channel["id"], prefix):
         print(f"{channel['service']}: el reto ya está registrado.")
         return
-    introductions = {
-        "odd": "Una figura está girada. ¿Cuántos segundos tardas en verla? Comenta tu tiempo sin chivar la casilla.",
-        "sequence": "Falta una figura. Elige A, B, C o D antes de que salga la solución. ¿Cuánto has tardado?",
-        "memory": "Tienes seis segundos para memorizar el tablero. ¿Qué figura recuerdas cuando desaparece?",
-    }
-    caption = prefix + introductions[item["type"]] + "\n\n#PillaloEn30 #RetoVisual #Acertijo"
+    mode = item["type"]
+    descriptions = DESCRIPTIONS[mode]
+    opening = descriptions[(item["number"] // 3) % len(descriptions)]
+    if item["number"] == 1:
+        opening = "Una figura está girada. ¿Cuántos segundos tardas en verla?"
+    caption = prefix + opening + "\n\n" + HASHTAGS[mode]
+    platform = channel["service"].lower()
+    disclosure = "true" if item.get("narrated") else "false"
+    metadata = {
+        "instagram": f"instagram: {{type: reel, isAiGenerated: {disclosure}}}",
+        "tiktok": f"tiktok: {{isAiGenerated: {disclosure}}}",
+    }[platform]
     payload = {
         "text": caption, "channelId": channel["id"], "dueAt": publish_at,
         "video": url,
@@ -132,12 +163,13 @@ def queue(organization, channel, item, url, publish_at):
         schedulingType: automatic
         mode: customScheduled
         dueAt: %(dueAt)s
+        metadata: {%(metadata)s}
         assets: [{video: {url: %(video)s, metadata: {thumbnailOffset: 1000}}}]
       }) {
         ... on PostActionSuccess { post { id dueAt } }
         ... on MutationError { message }
       }
-    }""" % {key: json.dumps(value) for key, value in payload.items()})["createPost"]
+    }""" % ({key: json.dumps(value) for key, value in payload.items()} | {"metadata": metadata}))["createPost"]
     if not post.get("post"):
         raise RuntimeError(post.get("message", "Buffer no confirmó la publicación."))
     print(f"{channel['service']}: reto programado para {post['post']['dueAt']}.")

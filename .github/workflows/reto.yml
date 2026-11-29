@@ -10,6 +10,10 @@ on:
         description: 'Programar también el vídeo en Instagram y TikTok'
         type: boolean
         default: false
+      preview_date:
+        description: 'Fecha de vista previa (AAAA-MM-DD). Solo genera el archivo descargable.'
+        type: string
+        default: ''
 
 concurrency:
   group: reto-diario
@@ -28,6 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+        if: inputs.preview_date == '' || github.event_name == 'schedule'
         id: pages
       - uses: actions/setup-python@v5
         with:
@@ -36,17 +41,42 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
           python -m pip install -r requirements.txt
+          python -m pip install piper-tts==1.4.1
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pillaloen30/piper
+          key: piper-davefx-v1-0-0
+      - name: Preparar la voz española de Piper
+        run: |
+          model_dir="$HOME/.cache/pillaloen30/piper"
+          model="es_ES-davefx-medium.onnx"
+          source="https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/es/es_ES/davefx/medium"
+          mkdir -p "$model_dir"
+          if [ ! -s "$model_dir/$model" ] || [ ! -s "$model_dir/$model.json" ]; then
+            curl --fail --silent --show-error --location --retry 3 --max-time 160 "$source/$model" -o "$model_dir/$model"
+            curl --fail --silent --show-error --location --retry 3 --max-time 30 "$source/$model.json" -o "$model_dir/$model.json"
+          fi
+          echo "6658b03b1a6c316ee4c265a9896abc1393353c2d9e1bca7d66c2c442e222a917  $model_dir/$model" | sha256sum -c
       - id: day
         env:
           TZ: Europe/Madrid
-        run: echo "value=$(date +%F)" >> "$GITHUB_OUTPUT"
+          PREVIEW_DATE: ${{ inputs.preview_date }}
+        run: |
+          if [ -n "$PREVIEW_DATE" ]; then
+            [[ "$PREVIEW_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+            day="$PREVIEW_DATE"
+          else
+            day=$(date +%F)
+          fi
+          echo "value=$day" >> "$GITHUB_OUTPUT"
       - id: render
         env:
           DAY: ${{ steps.day.outputs.value }}
         run: |
-          python reto.py --date "$DAY"
+          python reto.py --date "$DAY" --voice-model "$HOME/.cache/pillaloen30/piper/es_ES-davefx-medium.onnx"
           python -c 'import json; print("challenge=" + json.dumps(json.load(open("dist/reto.json"))))' >> "$GITHUB_OUTPUT"
       - name: Conservar vídeos recientes para las publicaciones en cola
+        if: inputs.preview_date == '' || github.event_name == 'schedule'
         env:
           BASE_URL: ${{ steps.pages.outputs.base_url }}
           DAY: ${{ steps.day.outputs.value }}
@@ -62,11 +92,20 @@ jobs:
             esac
           done
       - uses: actions/upload-pages-artifact@v4
+        if: inputs.preview_date == '' || github.event_name == 'schedule'
         with:
           path: dist
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.preview_date != ''
+        with:
+          name: reto-${{ steps.day.outputs.value }}
+          path: dist/videos/*.mp4
+          if-no-files-found: error
+          retention-days: 7
 
   deploy:
     needs: build
+    if: inputs.preview_date == '' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
       pages: write

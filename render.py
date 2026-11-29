@@ -38,8 +38,16 @@ def write(draw, text, position, size, color=WHITE, weight="bold", anchor="lt"):
     draw.text(position, text, font=font(size, weight), fill=color, anchor=anchor)
 
 
+def fitted(draw, text, position, size, width, color=WHITE, weight="bold"):
+    while font(size, weight).getlength(text) > width:
+        size -= 1
+    write(draw, text, position, size, color, weight)
+
+
 def symbol(draw, name, x, y, size, color):
-    if name == "circle":
+    if name.isdecimal():
+        write(draw, name, (x, y), size + 6, color, "mono", "mm")
+    elif name == "circle":
         draw.ellipse((x - size, y - size, x + size, y + size), fill=color)
     elif name == "diamond":
         draw.polygon([(x, y-size), (x+size, y), (x, y+size), (x-size, y)], fill=color)
@@ -75,24 +83,35 @@ def background():
     return picture
 
 
-def grid(draw, item, reveal, hidden):
-    for index, name in enumerate(item["symbols"]):
-        x = 104 + (index % 4) * 117
-        y = 469 + (index // 4) * 102
-        box = (x, y, x + 103, y + 88)
-        highlight = reveal and item["type"] == "odd" and index == item["answer"]
-        target = item["type"] == "memory" and (hidden or reveal) and index == item["target"]
+def grid(draw, item, phase):
+    columns = item.get("columns", 4)
+    advanced = bool(item.get("after"))
+    memory = item["type"] == "memory"
+    reveal = phase == "answer"
+    hidden = phase == "mask" or (memory and not advanced and phase == "solve")
+    symbols = item["symbols"] if phase == "look" or not advanced else item["after"]
+    rows = len(symbols) // columns
+    step_x = 492 // columns
+    step_y = min(103, 406 // rows)
+    for index, name in enumerate(symbols):
+        x = 79 + (index % columns) * step_x
+        y = 469 + (index // columns) * step_y
+        box = (x, y, x + step_x - 8, y + step_y - 8)
+        center_x = x + (step_x - 8) // 2
+        center_y = y + step_y // 2 + 4
+        highlight = reveal and (item["type"] == "odd" or advanced) and index == item["answer"]
+        target = memory and not advanced and (hidden or reveal) and index == item["target"]
         fill = "#e0ff9e" if highlight else "#292341"
         draw.rounded_rectangle(box, 15, fill=fill, outline=LIME if target else "#635481", width=3 if target else 1)
-        write(draw, f"{'ABCD'[index % 4]}{index // 4 + 1}", (x+9, y+8), 11,
+        write(draw, f"{chr(ord('A') + index % columns)}{index // columns + 1}", (x+7, y+6), 11,
               "#473b31" if highlight else "#a797cf", "mono")
         if hidden and target:
-            write(draw, "?", (x+52, y+49), 35, LIME, anchor="mm")
+            write(draw, "?", (center_x, center_y), 35, LIME, anchor="mm")
         if not hidden:
             color = INK if highlight else "#c4b2ff"
-            if item["type"] == "memory":
+            if memory and not highlight:
                 color = COLORS[SHAPES.index(name)]
-            symbol(draw, name, x+52, y+49, 20, color)
+            symbol(draw, name, center_x, center_y, 22 if name.isdecimal() else 17, color)
 
 
 def options(draw, item, reveal, y):
@@ -102,7 +121,27 @@ def options(draw, item, reveal, y):
         draw.rounded_rectangle((x, y, x+103, y+67), 14, fill=LIME if active else "#292341",
                                outline="#635481")
         write(draw, "ABCD"[index], (x+12, y+29), 15, INK if active else MUTED, "mono")
-        symbol(draw, name, x+63, y+34, 16, INK if active else COLORS[SHAPES.index(name)])
+        color = WHITE if name.isdecimal() else COLORS[SHAPES.index(name)]
+        symbol(draw, name, x+63, y+34, 24 if name.isdecimal() else 16, INK if active else color)
+
+
+def sequence(draw, item, reveal):
+    slots = len(item["symbols"]) + 1
+    columns = 4 if slots == 8 else 6
+    step = 492 // columns
+    for i in range(slots):
+        px = 79 + (i % columns) * step
+        py = 500 + (i // columns) * 105
+        center = px + (step - 10) // 2
+        draw.rounded_rectangle((px, py, px+step-10, py+85), 16, fill="#25203b", outline="#6a568b")
+        if i == slots - 1:
+            value = item["choices"][item["answer"]] if reveal else "?"
+            write(draw, value, (center, py+45), 37, LIME if reveal else CORAL, "mono", "mm")
+        else:
+            name = item["symbols"][i]
+            color = WHITE if name.isdecimal() else COLORS[SHAPES.index(name)]
+            symbol(draw, name, center, py+45, 29 if name.isdecimal() else 21, color)
+    options(draw, item, reveal, 748)
 
 
 def poster(base, item, phase):
@@ -111,14 +150,17 @@ def poster(base, item, phase):
     x = 51
     reveal = phase == "answer"
     memory = item["type"] == "memory"
-    hidden = memory and phase == "solve"
+    hidden = memory and phase in ("solve", "mask")
 
     pill(draw, (x, 136, x+226, 178), LIME)
     write(draw, "PÍLLALO EN 30", (x+18, 149), 22, INK, "mono")
     write(draw, f"RETO {item['number']:03d}", (x, 201), 17, "#d3c0fc", "mono")
-    lines = ["AHÍ", "ESTABA."] if reveal else ["¿QUÉ HABÍA", "EN ESA CASILLA?"] if hidden else item["title"]
+    if "difficulty" in item:
+        write(draw, item["difficulty"], (479, 151), 18, LIME, "mono")
+    memory_title = ["¿QUÉ", "CAMBIÓ?"] if item.get("after") else ["¿QUÉ HABÍA", "EN ESA CASILLA?"]
+    lines = ["LA", "SOLUCIÓN"] if reveal else memory_title if hidden else item["title"]
     for index, line in enumerate(lines):
-        write(draw, line, (x, 239 + index*74), 67 if hidden else 83, LIME if index else WHITE)
+        fitted(draw, line, (x, 239 + index*74), 79, 542, LIME if index else WHITE)
 
     draw.rounded_rectangle((61, 429, 615, 953), 31, fill="#161223", outline="#574573", width=2)
     draw.rounded_rectangle((x, 416, 605, 940), 31, fill="#3e3159", outline="#9a80ce", width=2)
@@ -127,30 +169,25 @@ def poster(base, item, phase):
         prompt = f"Respuesta  ·  {item['solution']}"
     write(draw, prompt, (x+27, 438), 20, LIME if reveal else WHITE)
     if item["type"] == "sequence":
-        for index in range(6):
-            px, py = 79+index*82, 561
-            draw.rounded_rectangle((px, py, px+72, py+104), 16, fill="#25203b", outline="#6a568b")
-            if index == len(item["symbols"]):
-                write(draw, "?", (px+36, py+52), 37, CORAL, anchor="mm")
-            else:
-                name = item["symbols"][index]
-                symbol(draw, name, px+36, py+52, 21, COLORS[SHAPES.index(name)])
-        options(draw, item, reveal, 734)
+        sequence(draw, item, reveal)
     else:
-        grid(draw, item, reveal, hidden)
-        if memory and (hidden or reveal):
+        grid(draw, item, phase)
+        if memory and item["choices"] and (hidden or reveal):
             options(draw, item, reveal, 866)
-        else:
-            write(draw, "A  ·  B  ·  C  ·  D" if not memory else "MIRA BIEN TODAS LAS CASILLAS",
-                  (x+27, 889), 16, "#d5c1ff", "mono")
+    detail = item.get("explanation") if reveal else "MIRA BIEN TODAS LAS CASILLAS" if phase == "look" else None
+    if detail:
+        fitted(draw, detail.upper(), (x+27, 899), 19, 493, "#d5c1ff", "mono")
     return picture
 
 
 def video_frame(posters, item, second):
+    look_seconds = item.get("look_seconds", 6)
     if second >= REVEAL:
         phase = "answer"
-    elif item["type"] == "memory" and second < 6:
+    elif item["type"] == "memory" and second < look_seconds:
         phase = "look"
+    elif item.get("after") and second < look_seconds + .55:
+        phase = "mask"
     else:
         phase = "solve"
     picture = posters[phase].copy()
@@ -161,43 +198,52 @@ def video_frame(posters, item, second):
         return picture
     rest = max(0, math.ceil(REVEAL - second))
     if phase == "look":
-        rest = math.ceil(6-second)
+        rest = math.ceil(look_seconds-second)
     color = CORAL if rest <= 5 else LIME
     write(draw, f"{rest:02d}", (52, 966), 64, color, "mono")
     if phase == "look":
         cue = "PARA MEMORIZAR"
     elif rest <= 5:
         cue = "PARA LA SOLUCIÓN"
+    elif item.get("hint") and (second >= 10 or item.get("after")):
+        cue = item["hint"]
     elif rest <= 14:
         cue = "¿YA LO TIENES?"
     else:
         cue = "SEGUNDOS"
-    write(draw, cue, (162, 990), 21, MUTED, "mono")
-    remaining = 6-second if phase == "look" else REVEAL-second
-    bar_width = round(545 * remaining / (6 if phase == "look" else REVEAL))
+    fitted(draw, cue, (150, 990), 21, 442, MUTED, "mono")
+    remaining = look_seconds-second if phase == "look" else REVEAL-second
+    bar_width = round(545 * remaining / (look_seconds if phase == "look" else REVEAL))
     pill(draw, (54, 1053, 599, 1065), "#4d3d6b")
     if bar_width > 4:
         pill(draw, (54, 1053, 54+bar_width, 1065), color)
     return picture
 
 
-def soundtrack(path):
+def soundtrack(path, narration):
     rate = 44100
     samples = array("h")
     notes = (130.81, 155.56, 196.00, 233.08)
+    voice_timeline = [0.0] * (rate * DURATION)
+    for offset, sample_data in narration:
+        start = round(offset * rate)
+        peak = max(map(abs, sample_data), default=1) or 1
+        for index, voice_sample in enumerate(sample_data[:len(voice_timeline) - start]):
+            voice_timeline[start + index] = .58 * voice_sample / peak
     for index in range(rate * DURATION):
         t = index / rate
         beat = t % .5
         base = notes[int(t * 2) % len(notes)]
         groove = .12 * math.exp(-beat*10) * math.sin(math.tau*base*beat)
         click = .035 * math.exp(-beat*38) * math.sin(math.tau*640*beat)
-        signal = groove + click
+        signal = (groove + click) * (.52 if narration else 1)
         if 20 <= t < REVEAL:
             pos = t % 1
             signal += .10 * math.exp(-pos*28) * math.sin(math.tau*880*pos)
         if REVEAL <= t < REVEAL+1.5:
             pos = t - REVEAL
             signal += .18 * math.exp(-pos*3.5) * math.sin(math.tau*(523 if pos < .17 else 784)*pos)
+        signal = min(.96, max(-.96, signal + voice_timeline[index]))
         samples.append(round(32767 * signal * min(1, (DURATION-t)*3)))
     import sys
     if sys.byteorder == "big":
@@ -207,18 +253,39 @@ def soundtrack(path):
         audio.writeframes(samples.tobytes())
 
 
-def render_video(item, output, preview=False):
+def synthesize(encoder, model, item, workspace):
+    from piper import PiperVoice, SynthesisConfig
+
+    voice = PiperVoice.load(str(model))
+    audio = workspace / "narration.wav"
+    narration = []
+    middle = item.get("look_seconds", 0) + .6 if item.get("after") else 10.3
+    for start, sentence in zip((.15, middle, 25.2), item["voice"]):
+        with wave.open(str(audio), "wb") as output:
+            voice.synthesize_wav(sentence, output, syn_config=SynthesisConfig(length_scale=.93))
+        pcm = subprocess.check_output([
+            encoder, "-v", "error", "-i", str(audio), "-ac", "1", "-ar", "44100", "-f", "s16le", "-",
+        ])
+        samples = array("h")
+        samples.frombytes(pcm)
+        narration.append((start, samples))
+    return narration
+
+
+def render_video(item, output, preview=False, voice_model=None):
     encoder = shutil.which("ffmpeg")
     if not encoder:
         raise SystemExit("Instala FFmpeg y comprueba que ffmpeg está en el PATH.")
     base = background()
-    posters = {phase: poster(base, item, phase) for phase in ("look", "solve", "answer")}
+    posters = {phase: poster(base, item, phase) for phase in ("look", "mask", "solve", "answer")}
     if preview:
         phase = "look" if item["type"] == "memory" else "solve"
         video_frame(posters, item, 0).save(output.with_suffix(".png"))
     with tempfile.TemporaryDirectory() as workspace:
-        audio = Path(workspace) / "audio.wav"
-        soundtrack(audio)
+        workspace = Path(workspace)
+        audio = workspace / "audio.wav"
+        narration = synthesize(encoder, voice_model, item, workspace) if item["narrated"] else []
+        soundtrack(audio, narration)
         command = [
             encoder, "-y", "-hide_banner", "-loglevel", "error",
             "-f", "rawvideo", "-pix_fmt", "rgb24",
