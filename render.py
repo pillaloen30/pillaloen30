@@ -16,6 +16,8 @@ from reto import COLORS, SHAPES
 
 WIDTH, HEIGHT = 720, 1280
 FPS, DURATION, REVEAL = 30, 30, 25
+AUDIO_RATE = 44100
+COUNTDOWN_TICKS = tuple(REVEAL - remaining for remaining in (5, 4, 3, 2, 1.5, 1, 2/3, 1/3))
 INK = "#17142a"
 WHITE = "#f9f5ff"
 MUTED = "#c9bee7"
@@ -42,6 +44,10 @@ def fitted(draw, text, position, size, width, color=WHITE, weight="bold"):
     while font(size, weight).getlength(text) > width:
         size -= 1
     write(draw, text, position, size, color, weight)
+
+
+def closing_question(item):
+    return "¿Pudiste deducirlo?" if item["type"] == "sequence" else "¿Pudiste adivinarlo?"
 
 
 def symbol(draw, name, x, y, size, color):
@@ -193,13 +199,17 @@ def video_frame(posters, item, second):
     picture = posters[phase].copy()
     draw = ImageDraw.Draw(picture)
     if phase == "answer":
-        write(draw, "¿Lo pillaste?", (52, 984), 39, LIME)
-        write(draw, "Comenta tu tiempo  ↓", (54, 1044), 25, WHITE)
+        write(draw, "¡TIEMPO!", (52, 968), 56, LIME)
+        fitted(draw, closing_question(item), (54, 1043), 29, 545, WHITE)
         return picture
     rest = max(0, math.ceil(REVEAL - second))
     if phase == "look":
         rest = math.ceil(look_seconds-second)
     color = CORAL if rest <= 5 else LIME
+    if COUNTDOWN_TICKS[0] <= second < REVEAL:
+        last_tick = max(tick for tick in COUNTDOWN_TICKS if tick <= second)
+        if second - last_tick < .095:
+            color = WHITE
     write(draw, f"{rest:02d}", (52, 966), 64, color, "mono")
     if phase == "look":
         cue = "PARA MEMORIZAR"
@@ -220,10 +230,29 @@ def video_frame(posters, item, second):
     return picture
 
 
+def clock_track(rate):
+    start = COUNTDOWN_TICKS[0]
+    track = array("f", [0]) * round((REVEAL-start)*rate)
+    for index, tick in enumerate(COUNTDOWN_TICKS):
+        progress = index / (len(COUNTDOWN_TICKS)-1)
+        offset = round((tick-start)*rate)
+        gain = .17 + .22 * progress
+        pitch = 930 + 490 * progress
+        for sample in range(round(.16*rate)):
+            t = sample/rate
+            envelope = min(1, t/.004) * math.exp(-t*28)
+            tone = .78 * math.sin(math.tau*pitch*t) + .22 * math.sin(math.tau*pitch*1.8*t)
+            track[offset+sample] += gain * envelope * tone
+    return track
+
+
 def soundtrack(path, narration):
-    rate = 44100
+    rate = AUDIO_RATE
     samples = array("h")
     notes = (130.81, 155.56, 196.00, 233.08)
+    clock = clock_track(rate)
+    clock_start = round(COUNTDOWN_TICKS[0]*rate)
+    cut = REVEAL*rate
     voice_timeline = [0.0] * (rate * DURATION)
     for offset, sample_data in narration:
         start = round(offset * rate)
@@ -232,17 +261,19 @@ def soundtrack(path, narration):
             voice_timeline[start + index] = .58 * voice_sample / peak
     for index in range(rate * DURATION):
         t = index / rate
-        beat = t % .5
-        base = notes[int(t * 2) % len(notes)]
-        groove = .12 * math.exp(-beat*10) * math.sin(math.tau*base*beat)
-        click = .035 * math.exp(-beat*38) * math.sin(math.tau*640*beat)
-        signal = (groove + click) * (.52 if narration else 1)
-        if 20 <= t < REVEAL:
-            pos = t % 1
-            signal += .10 * math.exp(-pos*28) * math.sin(math.tau*880*pos)
-        if REVEAL <= t < REVEAL+1.5:
+        signal = 0.0
+        if index < cut:
+            beat = t % .5
+            base = notes[int(t * 2) % len(notes)]
+            groove = .12 * math.exp(-beat*10) * math.sin(math.tau*base*beat)
+            click = .035 * math.exp(-beat*38) * math.sin(math.tau*640*beat)
+            signal = (groove + click) * (.52 if narration else 1)
+            signal *= min(1, (REVEAL-t)*45)
+        if clock_start <= index < cut:
+            signal = signal * .30 + clock[index-clock_start]
+        if REVEAL <= t < REVEAL+.2:
             pos = t - REVEAL
-            signal += .18 * math.exp(-pos*3.5) * math.sin(math.tau*(523 if pos < .17 else 784)*pos)
+            signal += .15 * math.exp(-pos*23) * math.sin(math.tau*294*pos)
         signal = min(.96, max(-.96, signal + voice_timeline[index]))
         samples.append(round(32767 * signal * min(1, (DURATION-t)*3)))
     import sys
@@ -258,18 +289,23 @@ def synthesize(encoder, model, item, workspace):
 
     voice = PiperVoice.load(str(model))
     audio = workspace / "narration.wav"
-    narration = []
-    middle = item.get("look_seconds", 0) + .6 if item.get("after") else 10.3
-    for start, sentence in zip((.15, middle, 25.2), item["voice"]):
+
+    def speech(sentence, length_scale):
         with wave.open(str(audio), "wb") as output:
-            voice.synthesize_wav(sentence, output, syn_config=SynthesisConfig(length_scale=.93))
+            voice.synthesize_wav(sentence, output, syn_config=SynthesisConfig(length_scale=length_scale))
         pcm = subprocess.check_output([
-            encoder, "-v", "error", "-i", str(audio), "-ac", "1", "-ar", "44100", "-f", "s16le", "-",
+            encoder, "-v", "error", "-i", str(audio), "-ac", "1", "-ar", str(AUDIO_RATE), "-f", "s16le", "-",
         ])
         samples = array("h")
         samples.frombytes(pcm)
-        narration.append((start, samples))
-    return narration
+        return samples
+
+    middle = item.get("look_seconds", 0) + .6 if item.get("after") else 10.3
+    opening, hint = item["voice"][:2]
+    stop = speech("¡Tiempo!", 1.25)
+    question = speech(closing_question(item), .97)
+    after_stop = REVEAL + len(stop)/AUDIO_RATE + .18
+    return [(.15, speech(opening, .93)), (middle, speech(hint, .93)), (REVEAL, stop), (after_stop, question)]
 
 
 def render_video(item, output, preview=False, voice_model=None):
