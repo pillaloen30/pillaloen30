@@ -44,6 +44,32 @@ def channels(organization):
     }""" % json.dumps(organization))["channels"]
 
 
+def organizations():
+    return api("query { account { organizations { id name } } }")["account"]["organizations"]
+
+
+def destinations(organization):
+    org_ids = [organization] if organization else [item["id"] for item in organizations()]
+    channel_ids = {platform: os.getenv(f"BUFFER_{platform.upper()}_CHANNEL") for platform in POSTING_HOURS}
+    candidates = []
+    for org_id in org_ids:
+        selected = {}
+        for channel in channels(org_id):
+            platform = channel["service"].lower()
+            if platform not in channel_ids:
+                continue
+            expected_id = channel_ids[platform]
+            handles = {str(channel.get(field) or "").lstrip("@").casefold() for field in ("name", "displayName")}
+            matches = channel["id"] == expected_id if expected_id else "pillaloen30" in handles
+            if matches:
+                selected.setdefault(platform, []).append(channel)
+        if all(len(selected.get(platform, [])) == 1 for platform in channel_ids):
+            candidates.append((org_id, [selected[platform][0] for platform in channel_ids]))
+    if len(candidates) != 1:
+        raise SystemExit("Buffer debe identificar una sola pareja de canales de Píllalo en 30. Revisa las conexiones y las variables BUFFER_*.")
+    return candidates[0]
+
+
 def check_video(url):
     for attempt in range(7):
         try:
@@ -127,24 +153,18 @@ def main():
     if not os.getenv("BUFFER_API_KEY"):
         raise SystemExit("Falta configurar el secreto BUFFER_API_KEY.")
     if args.list_channels:
-        for item in api("query { account { organizations { id name } } }")["account"]["organizations"]:
+        for item in organizations():
             print(f"Organización {item['name']}: {item['id']}")
             for channel in channels(item["id"]):
                 print(f"  {channel['service']} {channel['displayName'] or channel['name']}: {channel['id']}")
         return
-    if not organization or not args.date or not args.site:
-        parser.error("Indica BUFFER_ORGANIZATION, --date y --site.")
+    if not args.date or not args.site:
+        parser.error("Indica --date y --site.")
     item = json.loads(Path("dist/reto.json").read_text(encoding="utf-8"))
     if item["date"] != args.date.isoformat():
         raise SystemExit("La fecha solicitada no coincide con el reto generado.")
 
-    connected = {channel["id"]: channel for channel in channels(organization)}
-    destinations = []
-    for platform in ("instagram", "tiktok"):
-        key = os.getenv(f"BUFFER_{platform.upper()}_CHANNEL")
-        if key not in connected or connected[key]["service"].lower() != platform:
-            raise SystemExit(f"Revisa la variable BUFFER_{platform.upper()}_CHANNEL.")
-        destinations.append(connected[key])
+    organization, targets = destinations(organization)
 
     now = datetime.now(MADRID)
     if args.date != now.date():
@@ -152,7 +172,7 @@ def main():
 
     url = urljoin(args.site.rstrip("/") + "/", item["video"])
     check_video(url)
-    for target in destinations:
+    for target in targets:
         platform = target["service"].lower()
         hour = POSTING_HOURS[platform][args.date.weekday()]
         planned = datetime.combine(args.date, clock_time(hour), MADRID)

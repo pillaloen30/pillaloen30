@@ -26,10 +26,9 @@ Un reto visual nuevo cada día. La web permite jugar durante 30 segundos y compa
 
 1. En [Buffer](https://buffer.com/) confirma que el perfil de Instagram Creador y el de TikTok publican automáticamente con MP4. Usa el plan gratuito, que admite hasta tres canales y diez publicaciones en cola por canal.
 2. Genera una clave personal de la [API de Buffer](https://publish.buffer.com/settings/api) en su apartado de configuración. Guárdala como **secreto** de GitHub Actions con el nombre `BUFFER_API_KEY` desde **Settings → Secrets and variables → Actions**. El token vive en ese secreto. El repositorio contiene únicamente el nombre de la variable.
-3. Para identificar los perfiles sin compartir la clave, ejecuta `python buffer_post.py --list-channels` con `BUFFER_API_KEY` disponible en el entorno desde tu gestor de contraseñas. El comando solo muestra el nombre y el identificador de las organizaciones y canales.
-4. En **Settings → Secrets and variables → Actions → Variables**, configura `BUFFER_ORGANIZATION`, `BUFFER_INSTAGRAM_CHANNEL` y `BUFFER_TIKTOK_CHANNEL` con esos identificadores.
-5. Después de ver el vídeo piloto, crea la variable `AUTO_PUBLICAR` con el valor `true`. En una prueba manual marca también **Programar también el vídeo en Instagram y TikTok**. Comprueba las dos colas en Buffer.
-6. El generador programa una publicación diaria por canal, según la tabla. Si faltan cinco minutos o menos para una franja, se omite ese turno del canal. El sitio conserva los vídeos de siete días anteriores para que Buffer pueda descargarlos cuando publique. Para pausar nuevas publicaciones, cambia `AUTO_PUBLICAR` a `false`. Puedes gestionar en Buffer los vídeos que ya estén en cola.
+3. El generador identifica los perfiles `@pillaloen30` de Instagram y TikTok en Buffer. Si cambias sus nombres, puedes fijar sus identificadores mediante `BUFFER_ORGANIZATION`, `BUFFER_INSTAGRAM_CHANNEL` y `BUFFER_TIKTOK_CHANNEL` en las variables de Actions. El comando `python buffer_post.py --list-channels` permite consultar los identificadores usando la clave como variable de entorno.
+4. Después de ver el vídeo piloto, crea la variable `AUTO_PUBLICAR` con el valor `true`. En una prueba manual marca también **Programar también el vídeo en Instagram y TikTok**. Comprueba las dos colas en Buffer.
+5. El generador programa una publicación diaria por canal, según la tabla. Si faltan cinco minutos o menos para una franja, se omite ese turno del canal. El sitio conserva los vídeos de siete días anteriores para que Buffer pueda descargarlos cuando publique. Para pausar nuevas publicaciones, cambia `AUTO_PUBLICAR` a `false`. Puedes gestionar en Buffer los vídeos que ya estén en cola.
 
 | Día (hora peninsular) | Instagram Reels | TikTok |
 | --- | ---: | ---: |
