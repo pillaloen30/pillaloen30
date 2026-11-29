@@ -55,7 +55,7 @@ def challenge(day):
             "prompt": f"Hay un solo {intruder}. ¿En qué casilla?", "answer": answer, "solution": f"{cell} · {intruder}",
             "choices": [], "symbols": symbols,
             "hint": "REVISA UNA FILA CADA VEZ",
-            "voice": [f"Busca el {intruder}. Parece fácil, pero hay truco. ¿Puedes adivinarlo?", "Revisa una fila cada vez."],
+            "voice": [f"Busca el {intruder}. Parece fácil, pero hay truco.", "Revisa una fila cada vez."],
         }
 
     if number % 3 == 2:
@@ -83,7 +83,7 @@ def challenge(day):
             "prompt": "¿Qué número va en el hueco?", "answer": answer, "solution": f"{'ABCD'[answer]} · {correct}",
             "choices": list(map(str, choices)), "symbols": list(map(str, items)),
             "hint": "LEE UNA CASILLA SÍ Y OTRA NO", "explanation": f"IMPAR +{step_a}  /  PAR {step:+d}",
-            "voice": ["¿Qué número falta? Parece una serie, pero hay truco. ¿Puedes deducirlo?", "Prueba a leer una casilla sí y otra no."],
+            "voice": ["¿Qué número falta? Parece una serie, pero hay truco.", "Prueba a leer una casilla sí y otra no."],
         }
 
     symbols = [rng.choice(SHAPES) for _ in range(25)]
@@ -95,7 +95,7 @@ def challenge(day):
         "prompt": "¿Qué casilla cambió?", "answer": answer, "solution": coordinates(answer, 5),
         "choices": [], "symbols": symbols, "after": after, "look_seconds": 5,
         "hint": "CAMBIÓ UNA SOLA FIGURA", "explanation": f"{LABELS[SHAPES.index(symbols[answer])]} → {LABELS[SHAPES.index(after[answer])]}",
-        "voice": ["Cinco segundos. Parece fácil, pero hay truco. ¿Puedes adivinarlo?", "Solo ha cambiado una. Busca la casilla."],
+        "voice": ["Cinco segundos. Parece fácil, pero hay truco.", "Solo ha cambiado una. Busca la casilla."],
     }
 
 

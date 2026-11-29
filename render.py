@@ -46,8 +46,9 @@ def fitted(draw, text, position, size, width, color=WHITE, weight="bold"):
     write(draw, text, position, size, color, weight)
 
 
-def closing_question(item):
-    return "¿Pudiste deducirlo?" if item["type"] == "sequence" else "¿Pudiste adivinarlo?"
+def question(item, verb):
+    action = "deducirlo" if item["type"] == "sequence" else "adivinarlo"
+    return f"¿{verb} {action}?"
 
 
 def symbol(draw, name, x, y, size, color):
@@ -200,7 +201,7 @@ def video_frame(posters, item, second):
     draw = ImageDraw.Draw(picture)
     if phase == "answer":
         write(draw, "¡TIEMPO!", (52, 968), 56, LIME)
-        fitted(draw, closing_question(item), (54, 1043), 29, 545, WHITE)
+        fitted(draw, question(item, "Pudiste"), (54, 1043), 29, 545, WHITE)
         return picture
     rest = max(0, math.ceil(REVEAL - second))
     if phase == "look":
@@ -284,6 +285,31 @@ def soundtrack(path, narration):
         audio.writeframes(samples.tobytes())
 
 
+def raise_question_pitch(samples):
+    """Eleva el tono de la última parte audible de la pregunta."""
+    peak = max(map(abs, samples), default=0)
+    if not peak:
+        return samples
+    threshold = max(1, peak * .025)
+    voiced_end = next(i for i in range(len(samples)-1, -1, -1) if abs(samples[i]) >= threshold)
+    start = max(0, voiced_end-round(.44*AUDIO_RATE))
+    stop = min(len(samples)-1, voiced_end+round(.03*AUDIO_RATE))
+    if stop <= start:
+        return samples
+
+    result = samples[:start]
+    position = float(start)
+    while position < stop:
+        index = int(position)
+        fraction = position-index
+        result.append(round(samples[index] * (1-fraction) + samples[index+1] * fraction))
+        progress = min(1, (position-start) / max(1, voiced_end-start))
+        # La pendiente comienza suavemente y sube dos semitonos y medio.
+        position += 2 ** (2.5 * progress * progress / 12)
+    result.extend(samples[stop:])
+    return result
+
+
 def synthesize(encoder, model, item, workspace):
     from piper import PiperVoice, SynthesisConfig
 
@@ -301,11 +327,19 @@ def synthesize(encoder, model, item, workspace):
         return samples
 
     middle = item.get("look_seconds", 0) + .6 if item.get("after") else 10.3
-    opening, hint = item["voice"][:2]
+    opening, hint = item["voice"]
+    introduction = speech(opening, .93)
+    first_question = raise_question_pitch(speech(question(item, "Puedes"), 1.20))
     stop = speech("¡Tiempo!", 1.25)
-    question = speech(closing_question(item), .97)
-    after_stop = REVEAL + len(stop)/AUDIO_RATE + .18
-    return [(.15, speech(opening, .93)), (middle, speech(hint, .93)), (REVEAL, stop), (after_stop, question)]
+    final_question = raise_question_pitch(speech(question(item, "Pudiste"), 1.20))
+    first_pause_end = .15 + len(introduction)/AUDIO_RATE + .24
+    after_question = first_pause_end + len(first_question)/AUDIO_RATE + .18
+    after_stop = REVEAL + len(stop)/AUDIO_RATE + .25
+    return [
+        (.15, introduction), (first_pause_end, first_question),
+        (max(middle, after_question), speech(hint, .93)),
+        (REVEAL, stop), (after_stop, final_question),
+    ]
 
 
 def render_video(item, output, preview=False, voice_model=None):
