@@ -43,6 +43,12 @@ HASHTAGS = {
     "sequence": "#PillaloEn30 #Acertijo #RetoDeLogica",
     "memory": "#PillaloEn30 #RetoVisual #RetoDeMemoria",
 }
+INVITATIONS = (
+    "Mañana hay otro reto de 30 segundos. Síguenos para jugarlo.",
+    "Pásaselo a quien siempre encuentra el truco.",
+    "Si te ha picado la curiosidad, mañana hay otro reto.",
+    "Reta a alguien y comparad cuánto tardasteis.",
+)
 
 
 def api(query):
@@ -145,7 +151,8 @@ def queue(organization, channel, item, url, publish_at):
     opening = descriptions[(item["number"] // 3) % len(descriptions)]
     if item["number"] == 1:
         opening = "Una figura está girada. ¿Cuántos segundos tardas en verla?"
-    caption = prefix + opening + "\n\n" + HASHTAGS[mode]
+    invitation = INVITATIONS[(item["number"] - 1) % len(INVITATIONS)]
+    caption = "\n\n".join((prefix + opening, invitation, HASHTAGS[mode]))
     platform = channel["service"].lower()
     disclosure = "true" if item.get("narrated") else "false"
     metadata = {
