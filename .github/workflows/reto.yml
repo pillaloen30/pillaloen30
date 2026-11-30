@@ -4,6 +4,8 @@ on:
   schedule:
     - cron: '23 4 * * *'
       timezone: 'Europe/Madrid'
+    - cron: '17 7 * * *'
+      timezone: 'Europe/Madrid'
   workflow_dispatch:
     inputs:
       publish_social:
