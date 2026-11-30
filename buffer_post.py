@@ -156,7 +156,7 @@ def queue(organization, channel, item, url, publish_at):
     platform = channel["service"].lower()
     disclosure = "true" if item.get("narrated") else "false"
     metadata = {
-        "instagram": f"instagram: {{type: reel, isAiGenerated: {disclosure}}}",
+        "instagram": f"instagram: {{type: reel, shouldShareToFeed: true, isAiGenerated: {disclosure}}}",
         "tiktok": f"tiktok: {{isAiGenerated: {disclosure}}}",
     }[platform]
     payload = {
@@ -211,6 +211,7 @@ def main():
 
     url = urljoin(args.site.rstrip("/") + "/", item["video"])
     check_video(url)
+    failures = []
     for target in targets:
         platform = target["service"].lower()
         hour = POSTING_HOURS[platform][args.date.weekday()]
@@ -219,7 +220,13 @@ def main():
             print(f"{platform}: se omite la franja de las {planned:%H:%M} porque ya pasó o faltan menos de cinco minutos.")
             continue
         when = planned.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-        queue(organization, target, item, url, when)
+        try:
+            queue(organization, target, item, url, when)
+        except RuntimeError as error:
+            failures.append(f"{platform}: {error}")
+
+    if failures:
+        raise SystemExit("\n".join(failures))
 
 
 if __name__ == "__main__":
