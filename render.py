@@ -174,7 +174,6 @@ def poster(base, item, phase):
 
     pill(draw, (x, 136, x+226, 178), LIME)
     write(draw, "PÍLLALO EN 30", (x+18, 149), 22, INK, "mono")
-    write(draw, f"RETO {item['number']:03d}", (x, 201), 17, "#d3c0fc", "mono")
     if "difficulty" in item:
         write(draw, item["difficulty"], (479, 151), 18, LIME, "mono")
     memory_title = ["¿QUÉ", "CAMBIÓ?"] if item.get("after") else ["¿QUÉ HABÍA", "EN ESA CASILLA?"]
@@ -302,41 +301,12 @@ def soundtrack(path, narration):
         audio.writeframes(samples.tobytes())
 
 
-def raise_question_pitch(encoder, samples):
-    """Eleva el tono al final de la pregunta sin cambiar su duración."""
-    peak = max(map(abs, samples), default=0)
-    if not peak:
-        return samples
-    threshold = max(1, peak * .025)
-    voiced_end = next(i for i in range(len(samples)-1, -1, -1) if abs(samples[i]) >= threshold)/AUDIO_RATE
-    start = max(0, voiced_end-.44)
-    commands = []
-    for step in range(1, 11):
-        progress = step/10
-        time = start + (voiced_end-start)*progress
-        pitch = 2 ** (2.5 * progress**2 / 12)
-        commands.append(f"{time:.5f} rubberband pitch {pitch:.6f}")
-    filters = (
-        "apad=pad_dur=0.12,asetnsamples=n=512:p=0,"
-        f"asendcmd=c='{';'.join(commands)}',rubberband=tempo=1:formant=preserved:pitchq=consistency"
-    )
-    pcm = subprocess.check_output([
-        encoder, "-v", "error", "-f", "s16le", "-ar", str(AUDIO_RATE), "-ac", "1", "-i", "pipe:0",
-        "-af", filters, "-f", "s16le", "pipe:1",
-    ], input=samples.tobytes())
-    pitched = array("h")
-    pitched.frombytes(pcm)
-    return pitched[:len(samples)]
-
-
 def synthesize(encoder, model, item, workspace):
     from piper import PiperVoice, SynthesisConfig
 
     voice = PiperVoice.load(str(model))
     audio = workspace / "narration.wav"
-    config = SynthesisConfig(length_scale=1.0)
-    filters = subprocess.check_output([encoder, "-hide_banner", "-filters"], text=True)
-    can_raise_pitch = " rubberband " in filters
+    config = SynthesisConfig(length_scale=.88)
 
     def speech(sentence):
         with wave.open(str(audio), "wb") as output:
@@ -348,28 +318,17 @@ def synthesize(encoder, model, item, workspace):
         samples.frombytes(pcm)
         return samples
 
-    def spoken_question(text):
-        samples = speech(text)
-        return raise_question_pitch(encoder, samples) if can_raise_pitch else samples
-
     middle = item.get("look_seconds", 0) + .6 if item.get("after") else 10.3
     opening, hint = item["voice"]
-    introduction = speech(opening)
-    first_question = spoken_question(question(item, "Puedes"))
-    stop = speech("¡Tiempo!")
-    final_question = spoken_question(closing_question(item))
-    first_pause_end = .15 + len(introduction)/AUDIO_RATE + .24
-    after_question = first_pause_end + len(first_question)/AUDIO_RATE + .18
-    after_stop = REVEAL + len(stop)/AUDIO_RATE + .25
-    narration = [
-        (.15, introduction), (first_pause_end, first_question),
-        (max(middle, after_question), speech(hint)),
-        (REVEAL, stop), (after_stop, final_question),
-    ]
+    introduction = speech(f"{opening} {question(item, 'Puedes')}")
+    ending = f"¡Tiempo! {closing_question(item)}"
     if "show_solution" in item:
-        after_final_question = after_stop + len(final_question)/AUDIO_RATE + .16
-        narration.append((after_final_question, speech(COMMENT_PROMPT)))
-    return narration
+        ending += f" {COMMENT_PROMPT}"
+    return [
+        (.10, introduction),
+        (max(middle, .10 + len(introduction)/AUDIO_RATE + .12), speech(hint)),
+        (REVEAL, speech(ending)),
+    ]
 
 
 def render_video(item, output, preview=False, voice_model=None):
