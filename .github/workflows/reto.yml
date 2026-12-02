@@ -31,6 +31,8 @@ jobs:
     outputs:
       day: ${{ steps.day.outputs.value }}
       challenge: ${{ steps.render.outputs.challenge }}
+      next_day: ${{ steps.tomorrow.outputs.day }}
+      next_challenge: ${{ steps.tomorrow.outputs.challenge }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
@@ -77,6 +79,18 @@ jobs:
         run: |
           python reto.py --date "$DAY" --voice-model "$HOME/.cache/pillaloen30/piper/es_ES-davefx-medium.onnx"
           python -c 'import json; print("challenge=" + json.dumps(json.load(open("dist/reto.json"))))' >> "$GITHUB_OUTPUT"
+      - name: Preparar el reto de mañana
+        id: tomorrow
+        if: inputs.preview_date == '' || github.event_name == 'schedule'
+        env:
+          DAY: ${{ steps.day.outputs.value }}
+        run: |
+          next_day=$(date -u -d "$DAY +1 day" +%F)
+          next_output="$RUNNER_TEMP/reto-manana"
+          python reto.py --date "$next_day" --output "$next_output" --voice-model "$HOME/.cache/pillaloen30/piper/es_ES-davefx-medium.onnx"
+          cp "$next_output/videos/reto-$next_day.mp4" dist/videos/
+          echo "day=$next_day" >> "$GITHUB_OUTPUT"
+          python -c 'import json, sys; print("challenge=" + json.dumps(json.load(open(sys.argv[1]))))' "$next_output/reto.json" >> "$GITHUB_OUTPUT"
       - name: Conservar vídeos recientes para las publicaciones en cola
         if: inputs.preview_date == '' || github.event_name == 'schedule'
         env:
@@ -137,7 +151,13 @@ jobs:
           SITE_URL: ${{ needs.deploy.outputs.url }}
           DAY: ${{ needs.build.outputs.day }}
           CHALLENGE: ${{ needs.build.outputs.challenge }}
+          NEXT_DAY: ${{ needs.build.outputs.next_day }}
+          NEXT_CHALLENGE: ${{ needs.build.outputs.next_challenge }}
         run: |
           mkdir -p dist
+          status=0
+          printf '%s\n' "$NEXT_CHALLENGE" > dist/reto.json
+          python3 buffer_post.py --site "$SITE_URL" --date "$NEXT_DAY" || status=1
           printf '%s\n' "$CHALLENGE" > dist/reto.json
-          python3 buffer_post.py --site "$SITE_URL" --date "$DAY"
+          python3 buffer_post.py --site "$SITE_URL" --date "$DAY" || status=1
+          exit "$status"
