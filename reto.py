@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 FIRST_DAY = date(2026, 11, 29)
+HARDER_FROM = date(2026, 12, 4)
 SHAPES = ("diamond", "circle", "triangle", "cross")
 COLORS = ("#c3adff", "#bfff75", "#ff9f91", "#9be5ff")
 LABELS = ("rombo", "círculo", "triángulo", "cruz")
@@ -39,63 +40,100 @@ def challenge(day):
         return first_challenge(day, rng)
 
     data = {"number": number, "date": day.isoformat(), "difficulty": "DIFÍCIL"}
+    harder = day >= HARDER_FROM
+    if harder:
+        data["show_solution"] = number % 4 == 0
+
     if number % 3 == 1:
-        base, intruder, neighbors = rng.choice((
-            ("68", "86", ("66", "88", "89")), ("89", "98", ("88", "99", "96")),
-            ("69", "96", ("66", "99", "98")), ("53", "35", ("55", "33", "38")),
-            ("23", "32", ("22", "33", "37")),
-        ))
-        symbols = [base] * 17 + [value for value in neighbors for _ in range(6)]
+        if harder:
+            intruder, neighbors = rng.choice((
+                ("686", ("688", "666", "689", "886", "696", "680")),
+                ("969", ("966", "999", "968", "669", "989", "960")),
+                ("383", ("388", "333", "385", "883", "353", "380")),
+                ("858", ("855", "888", "853", "558", "838", "856")),
+                ("328", ("323", "326", "338", "828", "388", "320")),
+            ))
+            symbols = (list(neighbors) * 8)[:47]
+            hint = "FIJA EL ORDEN DE LAS CIFRAS"
+            spoken_hint = "Fíjate en el orden de las cifras."
+        else:
+            base, intruder, neighbors = rng.choice((
+                ("68", "86", ("66", "88", "89")), ("89", "98", ("88", "99", "96")),
+                ("69", "96", ("66", "99", "98")), ("53", "35", ("55", "33", "38")),
+                ("23", "32", ("22", "33", "37")),
+            ))
+            symbols = [base] * 17 + [value for value in neighbors for _ in range(6)]
+            hint = "REVISA UNA FILA CADA VEZ"
+            spoken_hint = "Revisa una fila cada vez."
         rng.shuffle(symbols)
-        answer = rng.randrange(36)
+        answer = rng.randrange(len(symbols) + 1)
         symbols.insert(answer, intruder)
         cell = coordinates(answer, 6)
         return data | {
             "type": "odd", "columns": 6, "label": f"BUSCA EL {intruder}", "title": ["BUSCA EL", intruder],
             "prompt": f"Hay un solo {intruder}. ¿En qué casilla?", "answer": answer, "solution": f"{cell} · {intruder}",
             "choices": [], "symbols": symbols,
-            "hint": "REVISA UNA FILA CADA VEZ",
-            "voice": [f"Busca el {intruder}. Parece fácil, pero hay truco.", "Revisa una fila cada vez."],
+            "hint": hint,
+            "voice": [f"Busca el {intruder}. Parece fácil, pero hay truco.", spoken_hint],
         }
 
     if number % 3 == 2:
         first, second = rng.sample(range(12, 29), 2)
         step_a, step_b = rng.sample(range(3, 9), 2)
         direction = rng.choice((-1, 1))
-        left = [first + i * step_a for i in range(4)]
-        right = [second + i * step_b * direction for i in range(4)]
-        if right[-1] < 0:
-            right = [value + 20 for value in right]
+        if harder:
+            growth_a, growth_b = rng.sample(range(2, 5), 2)
+            if direction < 0:
+                second += 30
+            left = [first + i*step_a + i*(i-1)//2*growth_a for i in range(4)]
+            right = [second + direction*(i*step_b + i*(i-1)//2*growth_b) for i in range(4)]
+            correct = right[-1]
+            choices = [correct, correct-direction*growth_b, correct+direction*growth_b, correct-direction]
+            jumps = [f"{direction * (step_b + n*growth_b):+d}" for n in range(3)]
+            explanation = "PARES: " + ", ".join(jumps)
+            hint = "LOS SALTOS TAMBIÉN CAMBIAN"
+            spoken_hint = "Fíjate en cómo cambian los saltos."
+        else:
+            left = [first + i * step_a for i in range(4)]
+            right = [second + i * step_b * direction for i in range(4)]
+            if right[-1] < 0:
+                right = [value + 20 for value in right]
+            correct = right[-1]
+            alternatives = {correct}
+            for value in (left[-1] + step_a, right[-2] + step_b, correct + step_a, correct - 2, correct + 2):
+                if len(alternatives) == 4:
+                    break
+                if value >= 0:
+                    alternatives.add(value)
+            choices = sorted(alternatives)
+            explanation = f"IMPAR +{step_a}  /  PAR {step_b * direction:+d}"
+            hint = "LEE UNA CASILLA SÍ Y OTRA NO"
+            spoken_hint = "Prueba a leer una casilla sí y otra no."
         items = [value for pair in zip(left, right) for value in pair][:-1]
-        correct = right[-1]
-        alternatives = {correct}
-        for value in (left[-1] + step_a, right[-2] + step_b, correct + step_a, correct - 2, correct + 2):
-            if len(alternatives) == 4:
-                break
-            if value >= 0:
-                alternatives.add(value)
-        choices = sorted(alternatives)
         rng.shuffle(choices)
         answer = choices.index(correct)
-        step = step_b * direction
         return data | {
             "type": "sequence", "columns": 4, "label": "DESCIFRA EL PATRÓN", "title": ["ROMPE EL", "PATRÓN"],
             "prompt": "¿Qué número va en el hueco?", "answer": answer, "solution": f"{'ABCD'[answer]} · {correct}",
             "choices": list(map(str, choices)), "symbols": list(map(str, items)),
-            "hint": "LEE UNA CASILLA SÍ Y OTRA NO", "explanation": f"IMPAR +{step_a}  /  PAR {step:+d}",
-            "voice": ["¿Qué número falta? Parece una serie, pero hay truco.", "Prueba a leer una casilla sí y otra no."],
+            "hint": hint, "explanation": explanation,
+            "voice": ["¿Qué número falta? Parece una serie, pero hay truco.", spoken_hint],
         }
 
-    symbols = [rng.choice(SHAPES) for _ in range(25)]
+    columns, look_seconds = (6, 4) if harder else (5, 5)
+    symbols = [rng.choice(SHAPES) for _ in range(columns**2)]
     answer = rng.randrange(len(symbols))
     after = symbols.copy()
     after[answer] = rng.choice([symbol for symbol in SHAPES if symbol != symbols[answer]])
     return data | {
-        "type": "memory", "columns": 5, "label": "DETECTA EL CAMBIO", "title": ["FIJA LA", "IMAGEN"],
-        "prompt": "¿Qué casilla cambió?", "answer": answer, "solution": coordinates(answer, 5),
-        "choices": [], "symbols": symbols, "after": after, "look_seconds": 5,
+        "type": "memory", "columns": columns, "label": "DETECTA EL CAMBIO", "title": ["FIJA LA", "IMAGEN"],
+        "prompt": "¿Qué casilla cambió?", "answer": answer, "solution": coordinates(answer, columns),
+        "choices": [], "symbols": symbols, "after": after, "look_seconds": look_seconds,
         "hint": "CAMBIÓ UNA SOLA FIGURA", "explanation": f"{LABELS[SHAPES.index(symbols[answer])]} → {LABELS[SHAPES.index(after[answer])]}",
-        "voice": ["Cinco segundos. Parece fácil, pero hay truco.", "Solo ha cambiado una. Busca la casilla."],
+        "voice": [
+            "Cuatro segundos. Parece fácil, pero hay truco." if harder else "Cinco segundos. Parece fácil, pero hay truco.",
+            "Solo ha cambiado una. Busca la casilla.",
+        ],
     }
 
 
