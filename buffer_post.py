@@ -20,7 +20,7 @@ POSTING_HOURS = {
 }
 DESCRIPTIONS = {
     "odd": (
-        "36 casillas. Solo una tiene el número exacto. ¿En qué segundo lo viste?",
+        "Solo una casilla tiene el número exacto. ¿En qué segundo lo viste?",
         "Se parecen tanto que es fácil pasar por encima. ¿Lo encuentras en una sola pasada?",
         "Fíjate en cada cifra. ¿Cuánto tardaste en dar con la casilla correcta?",
         "Los números se repiten y uno aparece una sola vez. ¿Lo pillaste antes de la pista?",
@@ -32,7 +32,7 @@ DESCRIPTIONS = {
         "La serie parece saltarse su propia regla. ¿Qué número pondrías en el hueco?",
     ),
     "memory": (
-        "Cinco segundos para memorizar 25 figuras. Después cambia una sola casilla. ¿Cuál?",
+        "Tienes unos segundos para memorizar las figuras. Después cambia una sola casilla. ¿Cuál?",
         "Memoriza el tablero y elige una casilla cuando vuelva. ¿La acertaste a la primera?",
         "Mira el tablero antes de que desaparezca. Al volver, una figura ya no es la misma.",
         "Pon a prueba a quien siempre gana los juegos de memoria. Solo cambia una figura.",
@@ -152,6 +152,8 @@ def queue(organization, channel, item, url, publish_at):
     if item["number"] == 1:
         opening = "Una figura está girada. ¿Cuántos segundos tardas en verla?"
     invitation = INVITATIONS[(item["number"] - 1) % len(INVITATIONS)]
+    if not item.get("show_solution", True):
+        invitation = "Deja tu respuesta en los comentarios."
     caption = "\n\n".join((prefix + opening, invitation, HASHTAGS[mode]))
     platform = channel["service"].lower()
     disclosure = "true" if item.get("narrated") else "false"
