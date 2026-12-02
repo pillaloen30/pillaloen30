@@ -115,7 +115,7 @@ def check_video(url):
 
 
 def already_queued(organization, channel, prefix):
-    recent = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat(timespec="seconds")
+    recent = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat(timespec="seconds")
     cursor = None
     while True:
         after = f", after: {json.dumps(cursor)}" if cursor else ""
@@ -205,9 +205,9 @@ def main():
 
     organization, targets = destinations(organization)
 
-    now = datetime.now(MADRID)
-    if args.date != now.date():
-        raise SystemExit("Solo se programa automáticamente el reto de hoy (hora de Madrid).")
+    today = datetime.now(MADRID).date()
+    if args.date not in (today, today + timedelta(days=1)):
+        raise SystemExit("Solo se programa automáticamente el reto de hoy o de mañana (hora de Madrid).")
 
     url = urljoin(args.site.rstrip("/") + "/", item["video"])
     check_video(url)
