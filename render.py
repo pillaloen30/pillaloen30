@@ -51,6 +51,19 @@ def question(item, verb):
     return f"¿{verb} {action}?"
 
 
+def closing_question(item):
+    if "show_solution" not in item:
+        return question(item, "Pudiste")
+    return {
+        "odd": "¿Lo encontraste?",
+        "sequence": "¿Encontraste el patrón?",
+        "memory": "¿Viste qué cambió?",
+    }[item["type"]]
+
+
+COMMENT_PROMPT = "Déjalo en los comentarios."
+
+
 def symbol(draw, name, x, y, size, color):
     if name.isdecimal():
         write(draw, name, (x, y), size + 6, color, "mono", "mm")
@@ -189,8 +202,10 @@ def poster(base, item, phase):
 
 def video_frame(posters, item, second):
     look_seconds = item.get("look_seconds", 6)
-    if second >= REVEAL:
-        phase = "answer"
+    ending = second >= REVEAL
+    show_solution = item.get("show_solution", True)
+    if ending:
+        phase = "answer" if show_solution else "solve"
     elif item["type"] == "memory" and second < look_seconds:
         phase = "look"
     elif item.get("after") and second < look_seconds + .55:
@@ -199,9 +214,11 @@ def video_frame(posters, item, second):
         phase = "solve"
     picture = posters[phase].copy()
     draw = ImageDraw.Draw(picture)
-    if phase == "answer":
+    if ending:
         write(draw, "¡TIEMPO!", (52, 968), 56, LIME)
-        fitted(draw, question(item, "Pudiste"), (54, 1043), 29, 545, WHITE)
+        fitted(draw, closing_question(item), (54, 1043), 29, 545, WHITE)
+        if "show_solution" in item:
+            fitted(draw, COMMENT_PROMPT, (54, 1085), 27, 545, LIME)
         return picture
     rest = max(0, math.ceil(REVEAL - second))
     if phase == "look":
@@ -215,7 +232,7 @@ def video_frame(posters, item, second):
     if phase == "look":
         cue = "PARA MEMORIZAR"
     elif rest <= 5:
-        cue = "PARA LA SOLUCIÓN"
+        cue = "PARA LA SOLUCIÓN" if show_solution else "PARA RESPONDER"
     elif item.get("hint") and (second >= 10 or item.get("after")):
         cue = item["hint"]
     elif rest <= 14:
@@ -331,24 +348,28 @@ def synthesize(encoder, model, item, workspace):
         samples.frombytes(pcm)
         return samples
 
-    def spoken_question(verb):
-        samples = speech(question(item, verb))
+    def spoken_question(text):
+        samples = speech(text)
         return raise_question_pitch(encoder, samples) if can_raise_pitch else samples
 
     middle = item.get("look_seconds", 0) + .6 if item.get("after") else 10.3
     opening, hint = item["voice"]
     introduction = speech(opening)
-    first_question = spoken_question("Puedes")
+    first_question = spoken_question(question(item, "Puedes"))
     stop = speech("¡Tiempo!")
-    final_question = spoken_question("Pudiste")
+    final_question = spoken_question(closing_question(item))
     first_pause_end = .15 + len(introduction)/AUDIO_RATE + .24
     after_question = first_pause_end + len(first_question)/AUDIO_RATE + .18
     after_stop = REVEAL + len(stop)/AUDIO_RATE + .25
-    return [
+    narration = [
         (.15, introduction), (first_pause_end, first_question),
         (max(middle, after_question), speech(hint)),
         (REVEAL, stop), (after_stop, final_question),
     ]
+    if "show_solution" in item:
+        after_final_question = after_stop + len(final_question)/AUDIO_RATE + .16
+        narration.append((after_final_question, speech(COMMENT_PROMPT)))
+    return narration
 
 
 def render_video(item, output, preview=False, voice_model=None):
@@ -356,7 +377,10 @@ def render_video(item, output, preview=False, voice_model=None):
     if not encoder:
         raise SystemExit("Instala FFmpeg y comprueba que ffmpeg está en el PATH.")
     base = background()
-    posters = {phase: poster(base, item, phase) for phase in ("look", "mask", "solve", "answer")}
+    phases = ("look", "mask", "solve")
+    if item.get("show_solution", True):
+        phases += ("answer",)
+    posters = {phase: poster(base, item, phase) for phase in phases}
     if preview:
         phase = "look" if item["type"] == "memory" else "solve"
         video_frame(posters, item, 0).save(output.with_suffix(".png"))
