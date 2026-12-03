@@ -1,4 +1,4 @@
-"""Programa el reto del día en los dos canales autorizados de Buffer."""
+"""Programa y verifica los retos en los canales autorizados de Buffer."""
 
 import argparse
 import json
@@ -13,6 +13,10 @@ from zoneinfo import ZoneInfo
 
 API = "https://api.buffer.com"
 MADRID = ZoneInfo("Europe/Madrid")
+PUBLISH_GRACE = timedelta(minutes=15)
+RETRY_COOLDOWN = timedelta(minutes=30)
+RECOVERY_WINDOW = timedelta(hours=24)
+POST_STATE = "id status dueAt updatedAt externalLink schedulingType notificationStatus error { message }"
 POSTING_HOURS = {
     # De lunes a domingo. Hora peninsular española.
     "instagram": (19, 19, 18, 20, 22, 21, 21),
@@ -61,8 +65,10 @@ def api(query):
             data = json.load(response)
     except HTTPError as error:
         raise RuntimeError(f"Buffer respondió con HTTP {error.code}.") from None
-    except URLError:
+    except (URLError, TimeoutError):
         raise RuntimeError("No se pudo conectar a Buffer.") from None
+    except ValueError:
+        raise RuntimeError("Buffer no devolvió una respuesta válida.") from None
     if data.get("errors"):
         messages = "; ".join(error["message"] for error in data["errors"])
         raise RuntimeError(messages)
@@ -82,9 +88,8 @@ def organizations():
 def destinations(organization):
     org_ids = [organization] if organization else [item["id"] for item in organizations()]
     channel_ids = {platform: os.getenv(f"BUFFER_{platform.upper()}_CHANNEL") for platform in POSTING_HOURS}
-    candidates = []
+    selected = {platform: [] for platform in channel_ids}
     for org_id in org_ids:
-        selected = {}
         for channel in channels(org_id):
             platform = channel["service"].lower()
             if platform not in channel_ids:
@@ -93,12 +98,8 @@ def destinations(organization):
             handles = {str(channel.get(field) or "").lstrip("@").casefold() for field in ("name", "displayName")}
             matches = channel["id"] == expected_id if expected_id else "pillaloen30" in handles
             if matches:
-                selected.setdefault(platform, []).append(channel)
-        if all(len(selected.get(platform, [])) == 1 for platform in channel_ids):
-            candidates.append((org_id, [selected[platform][0] for platform in channel_ids]))
-    if len(candidates) != 1:
-        raise SystemExit("Buffer debe identificar una sola pareja de canales de Píllalo en 30. Revisa las conexiones y las variables BUFFER_*.")
-    return candidates[0]
+                selected[platform].append((org_id, channel))
+    return selected
 
 
 def check_video(url):
@@ -114,8 +115,9 @@ def check_video(url):
     raise RuntimeError("El MP4 aún no es accesible públicamente en GitHub Pages.")
 
 
-def already_queued(organization, channel, prefix):
-    recent = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat(timespec="seconds")
+def matching_posts(organization, channel, prefix, now):
+    recent = iso(now - timedelta(days=4))
+    matches = []
     cursor = None
     while True:
         after = f", after: {json.dumps(cursor)}" if cursor else ""
@@ -123,29 +125,75 @@ def already_queued(organization, channel, prefix):
           posts(first: 50%s, input: {
             organizationId: %s
             sort: [{field: createdAt, direction: desc}]
-            filter: {channelIds: [%s], status: [scheduled, sent, error], createdAt: {start: %s}}
+            filter: {
+              channelIds: [%s], status: [scheduled, sending, sent, error, draft, needs_approval],
+              createdAt: {start: %s}
+            }
           }) {
-            edges { node { text status } }
+            edges { node { text %s } }
             pageInfo { hasNextPage endCursor }
           }
-        }""" % (after, json.dumps(organization), json.dumps(channel), json.dumps(recent)))["posts"]
+        }""" % (after, json.dumps(organization), json.dumps(channel), json.dumps(recent), POST_STATE))["posts"]
         for edge in posts["edges"]:
             node = edge["node"]
             if (node["text"] or "").startswith(prefix):
-                if node["status"] == "error":
-                    raise RuntimeError("El reto ya se envió y falló en Buffer. Revísalo en su panel.")
-                return True
+                matches.append(node)
         info = posts["pageInfo"]
         if not info["hasNextPage"]:
-            return False
+            return matches
         cursor = info["endCursor"]
 
 
-def queue(organization, channel, item, url, publish_at):
-    prefix = f"Reto {item['number']:03d} | "
-    if already_queued(organization, channel["id"], prefix):
-        print(f"{channel['service']}: el reto ya está registrado.")
+def iso(moment):
+    return moment.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def buffer_time(value, default):
+    return datetime.fromisoformat(value) if value else default
+
+
+def is_published(post):
+    return bool(post.get("externalLink")) or (
+        post["status"] == "sent" and (
+            post.get("schedulingType") == "automatic" or post.get("notificationStatus") == "markedAsPublished"
+        )
+    )
+
+
+def check_publication(post, label):
+    if is_published(post):
+        link = post.get("externalLink")
+        print(f"{label}: publicación confirmada por Buffer." + (f" {link}" if link else ""))
+        return True
+    return False
+
+
+def publish_existing(post_id, label):
+    result = api("""mutation {
+      publishPostNow(input: {id: %s}) {
+        ... on PostActionSuccess { post { %s } }
+        ... on MutationError { message }
+      }
+    }""" % (json.dumps(post_id), POST_STATE))["publishPostNow"]
+    # Una mutación aceptada por Buffer todavía puede estar en proceso.
+    for attempt in range(3):
+        post = (result.get("post") if attempt == 0 else None) or api(
+            "query { post(input: {id: %s}) { %s } }" % (json.dumps(post_id), POST_STATE)
+        )["post"]
+        if check_publication(post, label):
+            return
+        if post["status"] != "sending" or attempt == 2:
+            break
+        time.sleep(8)
+    if post["status"] == "sending" or (post["status"] == "scheduled" and result.get("post")):
+        print(f"{label}: reintento en curso. Se comprobará en la siguiente revisión.")
         return
+    raise RuntimeError((post.get("error") or {}).get("message") or result.get("message") or
+                       f"Buffer no confirmó el reintento ({post['status']}).")
+
+
+def queue(channel, item, url, publish_at):
+    prefix = f"Reto {item['number']:03d} | "
     mode = item["type"]
     descriptions = DESCRIPTIONS[mode]
     opening = descriptions[(item["number"] // 3) % len(descriptions)]
@@ -181,7 +229,68 @@ def queue(organization, channel, item, url, publish_at):
     }""" % ({key: json.dumps(value) for key, value in payload.items()} | {"metadata": metadata}))["createPost"]
     if not post.get("post"):
         raise RuntimeError(post.get("message", "Buffer no confirmó la publicación."))
-    print(f"{channel['service']}: reto programado para {post['post']['dueAt']}.")
+    print(f"{channel['service']} · Reto {item['number']:03d}: programado para {post['post']['dueAt']}.")
+
+
+def reconcile(organization, channel, item, site, day, now, verify=False, dry_run=False):
+    platform = channel["service"].lower()
+    prefix = f"Reto {item['number']:03d} | "
+    label = f"{platform} · Reto {item['number']:03d} ({day:%d/%m})"
+    planned = datetime.combine(day, clock_time(POSTING_HOURS[platform][day.weekday()]), MADRID)
+    posts = matching_posts(organization, channel["id"], prefix, now)
+    published = next((post for post in posts if is_published(post)), None)
+    if published:
+        check_publication(published, label)
+        return
+    if any(post["status"] == "sent" for post in posts):
+        raise RuntimeError("Buffer lo marcó como enviado, pero no confirma publicación automática o manual.")
+    sending = [post for post in posts if post["status"] == "sending"]
+    if sending:
+        if all(now - buffer_time(post.get("updatedAt"), planned) > timedelta(hours=1) for post in sending):
+            raise RuntimeError("Buffer lleva más de una hora sin confirmar el envío.")
+        print(f"{label}: Buffer está enviando el vídeo.")
+        return
+    pending = [post for post in posts if post["status"] == "scheduled"]
+    scheduled = [buffer_time(post.get("dueAt"), planned) for post in pending
+                 if buffer_time(post.get("dueAt"), planned) + PUBLISH_GRACE > now]
+    if scheduled:
+        due = min(scheduled).astimezone(MADRID)
+        print(f"{label}: en cola de Buffer para el {due:%d/%m a las %H:%M} (Madrid).")
+        return
+    if len(posts) > 1:
+        raise RuntimeError("Hay varias entradas pendientes o fallidas para este reto en el canal.")
+    if posts and posts[0]["status"] in ("draft", "needs_approval"):
+        raise RuntimeError("El vídeo está como borrador o pendiente de aprobación en Buffer.")
+
+    url = urljoin(site.rstrip("/") + "/", item["video"])
+    if not verify and not posts and planned > now + timedelta(minutes=5):
+        check_video(url)
+        queue(channel, item, url, iso(planned))
+        return
+    if not verify or now < planned + PUBLISH_GRACE:
+        print(f"{label}: publicación prevista a las {planned:%H:%M}. Se comprobará después de la franja.")
+        return
+    if now - planned >= RECOVERY_WINDOW:
+        raise RuntimeError("Buffer no confirma la publicación tras 24 horas de seguimiento.")
+    if dry_run:
+        print(f"{label}: falta confirmación. La siguiente revisión activa recuperará esta publicación.")
+        return
+    if posts:
+        post = posts[0]
+        if post.get("schedulingType") == "notification":
+            raise RuntimeError("Buffer configuró la publicación como recordatorio manual.")
+        if post["status"] == "error" and now - buffer_time(post.get("updatedAt"), planned) < RETRY_COOLDOWN:
+            print(f"{label}: Buffer devolvió un error reciente. Se revisará en el siguiente turno.")
+            return
+        problem = (post.get("error") or {}).get("message")
+        if problem:
+            print(f"{label}: Buffer informó de este fallo: {problem}")
+        check_video(url)
+        publish_existing(post["id"], label)
+    else:
+        # Si faltó la programación original, se verifica el MP4 y se crea una sola entrada.
+        check_video(url)
+        queue(channel, item, url, iso(now + timedelta(minutes=6)))
 
 
 def main():
@@ -189,6 +298,8 @@ def main():
     parser.add_argument("--list-channels", action="store_true")
     parser.add_argument("--site")
     parser.add_argument("--date", type=date.fromisoformat)
+    parser.add_argument("--verify", action="store_true", help="Comprueba los retos de hoy y ayer y recupera los pendientes.")
+    parser.add_argument("--dry-run", action="store_true", help="Consulta Buffer sin hacer envíos.")
     args = parser.parse_args()
     organization = os.getenv("BUFFER_ORGANIZATION")
     if not os.getenv("BUFFER_API_KEY"):
@@ -199,33 +310,36 @@ def main():
             for channel in channels(item["id"]):
                 print(f"  {channel['service']} {channel['displayName'] or channel['name']}: {channel['id']}")
         return
-    if not args.date or not args.site:
-        parser.error("Indica --date y --site.")
-    item = json.loads(Path("dist/reto.json").read_text(encoding="utf-8"))
-    if item["date"] != args.date.isoformat():
-        raise SystemExit("La fecha solicitada no coincide con el reto generado.")
+    if not args.site or (not args.verify and not args.date) or (args.dry_run and not args.verify):
+        parser.error("Indica --site y --date para programar, o --site y --verify para comprobar.")
+    now = datetime.now(MADRID)
+    if args.verify:
+        from reto import challenge
 
-    organization, targets = destinations(organization)
-
-    today = datetime.now(MADRID).date()
-    if args.date not in (today, today + timedelta(days=1)):
-        raise SystemExit("Solo se programa automáticamente el reto de hoy o de mañana (hora de Madrid).")
-
-    url = urljoin(args.site.rstrip("/") + "/", item["video"])
-    check_video(url)
+        days = (now.date() - timedelta(days=1), now.date())
+        items = []
+        for day in days:
+            item = challenge(day)
+            items.append((day, item | {"video": f"./videos/reto-{day}.mp4", "narrated": bool(item.get("voice"))}))
+    else:
+        item = json.loads(Path("dist/reto.json").read_text(encoding="utf-8"))
+        if item["date"] != args.date.isoformat():
+            raise SystemExit("La fecha solicitada no coincide con el reto generado.")
+        if args.date not in (now.date(), now.date() + timedelta(days=1)):
+            raise SystemExit("Solo se programa automáticamente el reto de hoy o de mañana (hora de Madrid).")
+        items = [(args.date, item)]
+    targets = destinations(organization)
     failures = []
-    for target in targets:
-        platform = target["service"].lower()
-        hour = POSTING_HOURS[platform][args.date.weekday()]
-        planned = datetime.combine(args.date, clock_time(hour), MADRID)
-        if planned <= datetime.now(MADRID) + timedelta(minutes=5):
-            print(f"{platform}: se omite la franja de las {planned:%H:%M} porque ya pasó o faltan menos de cinco minutos.")
+    for platform, matches in targets.items():
+        if len(matches) != 1:
+            failures.append(f"{platform}: Buffer debe identificar un solo canal de @pillaloen30.")
             continue
-        when = planned.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-        try:
-            queue(organization, target, item, url, when)
-        except RuntimeError as error:
-            failures.append(f"{platform}: {error}")
+        org_id, target = matches[0]
+        for day, item in items:
+            try:
+                reconcile(org_id, target, item, args.site, day, now, args.verify, args.dry_run)
+            except RuntimeError as error:
+                failures.append(f"{platform} · {day:%d/%m}: {error}")
 
     if failures:
         raise SystemExit("\n".join(failures))
