@@ -56,8 +56,8 @@ def closing_question(item):
         return question(item, "Pudiste")
     return {
         "odd": "¿Lo encontraste?",
-        "sequence": "¿Encontraste el patrón?",
-        "memory": "¿Viste qué cambió?",
+        "sequence": "¿Qué número pusiste?",
+        "memory": "¿Cuál cambió?",
     }[item["type"]]
 
 
@@ -303,6 +303,36 @@ def soundtrack(path, narration):
         audio.writeframes(samples.tobytes())
 
 
+def shape_voice_ending(encoder, samples, semitones):
+    """Modula el tono al final de una frase sin cambiar su duración."""
+    peak = max(map(abs, samples), default=0)
+    if not peak:
+        return samples
+    voiced_end = next(
+        index for index in range(len(samples) - 1, -1, -1)
+        if abs(samples[index]) >= peak * .035
+    ) / AUDIO_RATE
+    start = max(0, voiced_end - .40)
+    commands = []
+    for step in range(1, 9):
+        progress = step / 8
+        time = start + (voiced_end - start) * progress
+        pitch = 2 ** (semitones * progress**2 / 12)
+        commands.append(f"{time:.5f} rubberband pitch {pitch:.6f}")
+    pitch_filter = (
+        "apad=pad_dur=0.12,asetnsamples=n=512:p=0,"
+        f"asendcmd=c='{';'.join(commands)}',"
+        "rubberband=tempo=1:formant=preserved:pitchq=consistency"
+    )
+    pcm = subprocess.check_output([
+        encoder, "-v", "error", "-f", "s16le", "-ar", str(AUDIO_RATE), "-ac", "1",
+        "-i", "pipe:0", "-af", pitch_filter, "-f", "s16le", "pipe:1",
+    ], input=samples.tobytes())
+    shaped = array("h")
+    shaped.frombytes(pcm)
+    return shaped[:len(samples)]
+
+
 def synthesize(encoder, model, item, workspace):
     from onnxruntime import disable_telemetry_events
     from piper import PiperVoice, SynthesisConfig
@@ -310,25 +340,32 @@ def synthesize(encoder, model, item, workspace):
     disable_telemetry_events()
     voice = PiperVoice.load(str(model))
     audio = workspace / "narration.wav"
-    config = SynthesisConfig(length_scale=.88)
+    config = SynthesisConfig(length_scale=.85)
+    closing_config = SynthesisConfig(length_scale=.92)
+    filters = subprocess.check_output([encoder, "-hide_banner", "-filters"], text=True)
+    can_shape_pitch = " rubberband " in filters
 
-    def speech(sentence):
+    def speech(sentence, semitones=0, syn_config=config):
         with wave.open(str(audio), "wb") as output:
-            voice.synthesize_wav(sentence, output, syn_config=config)
+            voice.synthesize_wav(sentence, output, syn_config=syn_config)
         pcm = subprocess.check_output([
             encoder, "-v", "error", "-i", str(audio), "-ac", "1", "-ar", str(AUDIO_RATE), "-f", "s16le", "-",
         ])
         samples = array("h")
         samples.frombytes(pcm)
+        if can_shape_pitch and semitones:
+            return shape_voice_ending(encoder, samples, semitones)
         return samples
 
     middle = item.get("look_seconds", 0) + .6 if item.get("after") else 10.3
     opening, hint = item["voice"]
     introduction = speech(f"{opening} {question(item, 'Puedes')}")
     hint_at = max(middle, .10 + len(introduction)/AUDIO_RATE + .12)
-    stop = speech("¡Tiempo!")
-    final_question = speech(closing_question(item))
-    question_at = REVEAL + len(stop)/AUDIO_RATE + .14
+    stop = speech("¡Tiempo!", -1.5)
+    final_question = speech(
+        closing_question(item), 0 if item["type"] == "sequence" else 2.5, closing_config,
+    )
+    question_at = REVEAL + len(stop)/AUDIO_RATE + .26
     cue_times = {"hint": hint_at, "question": question_at}
     narration = [
         (.10, introduction),
@@ -337,9 +374,9 @@ def synthesize(encoder, model, item, workspace):
         (question_at, final_question),
     ]
     if "show_solution" in item:
-        comments_at = question_at + len(final_question)/AUDIO_RATE + .18
+        comments_at = question_at + len(final_question)/AUDIO_RATE + .34
         cue_times["comments"] = comments_at
-        narration.append((comments_at, speech(COMMENT_PROMPT)))
+        narration.append((comments_at, speech(COMMENT_PROMPT, syn_config=closing_config)))
     return narration, cue_times
 
 

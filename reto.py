@@ -13,6 +13,7 @@ HARDER_FROM = date(2026, 12, 4)
 SHAPES = ("diamond", "circle", "triangle", "cross")
 COLORS = ("#c3adff", "#bfff75", "#ff9f91", "#9be5ff")
 LABELS = ("rombo", "círculo", "triángulo", "cruz")
+DIGIT_NAMES = ("cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve")
 
 
 def coordinates(index, columns=4):
@@ -69,12 +70,13 @@ def challenge(day):
         answer = rng.randrange(len(symbols) + 1)
         symbols.insert(answer, intruder)
         cell = coordinates(answer, 6)
+        spoken_number = ", ".join(DIGIT_NAMES[int(digit)] for digit in intruder)
         return data | {
             "type": "odd", "columns": 6, "label": f"BUSCA EL {intruder}", "title": ["BUSCA EL", intruder],
             "prompt": f"Hay un solo {intruder}. ¿En qué casilla?", "answer": answer, "solution": f"{cell} · {intruder}",
             "choices": [], "symbols": symbols,
             "hint": hint,
-            "voice": [f"Encuentra el {intruder}. Parece fácil, pero hay truco.", spoken_hint],
+            "voice": [f"Busca este número: {spoken_number}. Parece fácil, pero hay truco.", spoken_hint],
         }
 
     if number % 3 == 2:

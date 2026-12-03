@@ -2,7 +2,7 @@
 
 Los retos nuevos alternan una cuadrícula de 36 números parecidos, dos series numéricas entrelazadas y una prueba de cinco segundos para detectar un cambio entre 25 figuras. Los vídeos muestran el juego desde el primer fotograma, añaden una pista a mitad del reto y revelan la solución a los 25 segundos. Las descripciones y etiquetas rotan por formato.
 
-La narración se sintetiza en GitHub Actions con [Piper](https://github.com/OHF-Voice/piper1-gpl) y la [voz DaveFX](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/es/es_ES/davefx/medium), entrenada con datos CC0. La voz se mezcla con el ritmo y los efectos originales dentro del MP4. La pista, la pregunta final y la invitación a comentar aparecen cuando se dicen. Buffer recibe la indicación de voz generada por IA en los vídeos narrados.
+La narración se sintetiza en GitHub Actions con [Piper](https://github.com/OHF-Voice/piper1-gpl) y la [voz DaveFX](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/es/es_ES/davefx/medium), entrenada con datos CC0. Se ajustan las pausas y el tono del final de frase. La voz se mezcla con el ritmo y los efectos originales dentro del MP4. La pista, la pregunta final y la invitación a comentar aparecen cuando se dicen. Buffer recibe la indicación de voz generada por IA en los vídeos narrados.
 
 Un reto visual nuevo cada día. La web permite jugar durante 30 segundos y compartir el resultado. El vídeo vertical dura 30 segundos e incluye cuenta atrás, un sonido original y la solución. El generador alterna entre encontrar al intruso, completar una serie y memorizar un tablero.
 
