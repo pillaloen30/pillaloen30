@@ -284,7 +284,7 @@ def soundtrack(path, narration):
             base = notes[int(t * 2) % len(notes)]
             groove = .12 * math.exp(-beat*10) * math.sin(math.tau*base*beat)
             click = .035 * math.exp(-beat*38) * math.sin(math.tau*640*beat)
-            signal = (groove + click) * (.52 if narration else 1)
+            signal = (groove + click) * (.32 if narration else 1)
             signal *= min(1, (REVEAL-t)*45)
         if clock_start <= index < cut:
             signal = signal * .30 + clock[index-clock_start]
@@ -301,18 +301,33 @@ def soundtrack(path, narration):
         audio.writeframes(samples.tobytes())
 
 
-def synthesize(encoder, model, item, workspace):
-    from piper import PiperVoice, SynthesisConfig
+def synthesize(encoder, model, item, workspace, voice_bank=None):
+    from onnxruntime import disable_telemetry_events
 
-    voice = PiperVoice.load(str(model))
+    disable_telemetry_events()
+    if voice_bank:
+        from kokoro_onnx import Kokoro
+
+        voice = Kokoro(str(model), str(voice_bank))
+    else:
+        from piper import PiperVoice, SynthesisConfig
+
+        voice = PiperVoice.load(str(model))
+        config = SynthesisConfig(length_scale=1.0)
     audio = workspace / "narration.wav"
-    config = SynthesisConfig(length_scale=.88)
 
     def speech(sentence):
         with wave.open(str(audio), "wb") as output:
-            voice.synthesize_wav(sentence, output, syn_config=config)
+            if voice_bank:
+                samples, rate = voice.create(sentence, voice="em_alex", lang="es", speed=.98)
+                output.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+                output.writeframes((samples.clip(-1, 1) * 32767).astype("<i2").tobytes())
+            else:
+                voice.synthesize_wav(sentence, output, syn_config=config)
         pcm = subprocess.check_output([
-            encoder, "-v", "error", "-i", str(audio), "-ac", "1", "-ar", str(AUDIO_RATE), "-f", "s16le", "-",
+            encoder, "-v", "error", "-i", str(audio), "-ac", "1", "-ar", str(AUDIO_RATE),
+            "-af", "highpass=f=75,acompressor=threshold=0.1:ratio=2:attack=12:release=100",
+            "-f", "s16le", "-",
         ])
         samples = array("h")
         samples.frombytes(pcm)
@@ -331,7 +346,7 @@ def synthesize(encoder, model, item, workspace):
     ]
 
 
-def render_video(item, output, preview=False, voice_model=None):
+def render_video(item, output, preview=False, voice_model=None, voice_bank=None):
     encoder = shutil.which("ffmpeg")
     if not encoder:
         raise SystemExit("Instala FFmpeg y comprueba que ffmpeg está en el PATH.")
@@ -346,7 +361,7 @@ def render_video(item, output, preview=False, voice_model=None):
     with tempfile.TemporaryDirectory() as workspace:
         workspace = Path(workspace)
         audio = workspace / "audio.wav"
-        narration = synthesize(encoder, voice_model, item, workspace) if item["narrated"] else []
+        narration = synthesize(encoder, voice_model, item, workspace, voice_bank) if item["narrated"] else []
         soundtrack(audio, narration)
         command = [
             encoder, "-y", "-hide_banner", "-loglevel", "error",
