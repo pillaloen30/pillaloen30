@@ -199,7 +199,8 @@ def poster(base, item, phase):
     return picture
 
 
-def video_frame(posters, item, second):
+def video_frame(posters, item, second, cue_times=None):
+    cue_times = cue_times or {}
     look_seconds = item.get("look_seconds", 6)
     ending = second >= REVEAL
     show_solution = item.get("show_solution", True)
@@ -215,8 +216,9 @@ def video_frame(posters, item, second):
     draw = ImageDraw.Draw(picture)
     if ending:
         write(draw, "¡TIEMPO!", (52, 968), 56, LIME)
-        fitted(draw, closing_question(item), (54, 1043), 29, 545, WHITE)
-        if "show_solution" in item:
+        if second >= cue_times.get("question", REVEAL):
+            fitted(draw, closing_question(item), (54, 1043), 29, 545, WHITE)
+        if "show_solution" in item and second >= cue_times.get("comments", REVEAL):
             fitted(draw, COMMENT_PROMPT, (54, 1085), 27, 545, LIME)
         return picture
     rest = max(0, math.ceil(REVEAL - second))
@@ -232,7 +234,7 @@ def video_frame(posters, item, second):
         cue = "PARA MEMORIZAR"
     elif rest <= 5:
         cue = "PARA LA SOLUCIÓN" if show_solution else "PARA RESPONDER"
-    elif item.get("hint") and (second >= 10 or item.get("after")):
+    elif item.get("hint") and second >= cue_times.get("hint", look_seconds if item.get("after") else 10):
         cue = item["hint"]
     elif rest <= 14:
         cue = "¿YA LO TIENES?"
@@ -323,14 +325,22 @@ def synthesize(encoder, model, item, workspace):
     middle = item.get("look_seconds", 0) + .6 if item.get("after") else 10.3
     opening, hint = item["voice"]
     introduction = speech(f"{opening} {question(item, 'Puedes')}")
-    ending = f"¡Tiempo! {closing_question(item)}"
-    if "show_solution" in item:
-        ending += f" {COMMENT_PROMPT}"
-    return [
+    hint_at = max(middle, .10 + len(introduction)/AUDIO_RATE + .12)
+    stop = speech("¡Tiempo!")
+    final_question = speech(closing_question(item))
+    question_at = REVEAL + len(stop)/AUDIO_RATE + .14
+    cue_times = {"hint": hint_at, "question": question_at}
+    narration = [
         (.10, introduction),
-        (max(middle, .10 + len(introduction)/AUDIO_RATE + .12), speech(hint)),
-        (REVEAL, speech(ending)),
+        (hint_at, speech(hint)),
+        (REVEAL, stop),
+        (question_at, final_question),
     ]
+    if "show_solution" in item:
+        comments_at = question_at + len(final_question)/AUDIO_RATE + .18
+        cue_times["comments"] = comments_at
+        narration.append((comments_at, speech(COMMENT_PROMPT)))
+    return narration, cue_times
 
 
 def render_video(item, output, preview=False, voice_model=None):
@@ -348,7 +358,7 @@ def render_video(item, output, preview=False, voice_model=None):
     with tempfile.TemporaryDirectory() as workspace:
         workspace = Path(workspace)
         audio = workspace / "audio.wav"
-        narration = synthesize(encoder, voice_model, item, workspace) if item["narrated"] else []
+        narration, cue_times = synthesize(encoder, voice_model, item, workspace) if item["narrated"] else ([], {})
         soundtrack(audio, narration)
         command = [
             encoder, "-y", "-hide_banner", "-loglevel", "error",
@@ -361,7 +371,7 @@ def render_video(item, output, preview=False, voice_model=None):
         ]
         with subprocess.Popen(command, stdin=subprocess.PIPE) as process:
             for frame in range(FPS * DURATION):
-                process.stdin.write(video_frame(posters, item, frame / FPS).tobytes())
+                process.stdin.write(video_frame(posters, item, frame / FPS, cue_times).tobytes())
             process.stdin.close()
             if process.wait():
                 raise RuntimeError("FFmpeg no pudo crear el vídeo.")

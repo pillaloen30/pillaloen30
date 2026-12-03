@@ -74,7 +74,7 @@ def challenge(day):
             "prompt": f"Hay un solo {intruder}. ¿En qué casilla?", "answer": answer, "solution": f"{cell} · {intruder}",
             "choices": [], "symbols": symbols,
             "hint": hint,
-            "voice": [f"Mira bien: solo hay un {intruder}, pero hay truco.", spoken_hint],
+            "voice": [f"Encuentra el {intruder}. Parece fácil, pero hay truco.", spoken_hint],
         }
 
     if number % 3 == 2:
@@ -117,7 +117,7 @@ def challenge(day):
             "prompt": "¿Qué número va en el hueco?", "answer": answer, "solution": f"{'ABCD'[answer]} · {correct}",
             "choices": list(map(str, choices)), "symbols": list(map(str, items)),
             "hint": hint, "explanation": explanation,
-            "voice": ["Mira la serie. Parece fácil, pero hay truco.", spoken_hint],
+            "voice": ["Los números siguen una regla, pero hay truco.", spoken_hint],
         }
 
     columns, look_seconds = (6, 4) if harder else (5, 5)
@@ -131,8 +131,8 @@ def challenge(day):
         "choices": [], "symbols": symbols, "after": after, "look_seconds": look_seconds,
         "hint": "CAMBIÓ UNA SOLA FIGURA", "explanation": f"{LABELS[SHAPES.index(symbols[answer])]} → {LABELS[SHAPES.index(after[answer])]}",
         "voice": [
-            f"Mira bien: tienes {'cuatro' if harder else 'cinco'} segundos, pero hay truco.",
-            "Solo ha cambiado una figura. ¿Ves cuál?",
+            f"{'Cuatro' if harder else 'Cinco'} segundos para memorizarlo, pero hay truco.",
+            "Solo ha cambiado una figura.",
         ],
     }
 
