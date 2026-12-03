@@ -74,7 +74,7 @@ def challenge(day):
             "prompt": f"Hay un solo {intruder}. ¿En qué casilla?", "answer": answer, "solution": f"{cell} · {intruder}",
             "choices": [], "symbols": symbols,
             "hint": hint,
-            "voice": [f"Busca el {intruder}. Parece fácil, pero hay truco.", spoken_hint],
+            "voice": [f"Mira bien: solo hay un {intruder}, pero hay truco.", spoken_hint],
         }
 
     if number % 3 == 2:
@@ -92,7 +92,7 @@ def challenge(day):
             jumps = [f"{direction * (step_b + n*growth_b):+d}" for n in range(3)]
             explanation = "PARES: " + ", ".join(jumps)
             hint = "LOS SALTOS TAMBIÉN CAMBIAN"
-            spoken_hint = "Pista. Los saltos también cambian."
+            spoken_hint = "Fíjate en cómo cambian los saltos."
         else:
             left = [first + i * step_a for i in range(4)]
             right = [second + i * step_b * direction for i in range(4)]
@@ -131,7 +131,7 @@ def challenge(day):
         "choices": [], "symbols": symbols, "after": after, "look_seconds": look_seconds,
         "hint": "CAMBIÓ UNA SOLA FIGURA", "explanation": f"{LABELS[SHAPES.index(symbols[answer])]} → {LABELS[SHAPES.index(after[answer])]}",
         "voice": [
-            f"Tienes {'cuatro' if harder else 'cinco'} segundos, pero hay truco.",
+            f"Mira bien: tienes {'cuatro' if harder else 'cinco'} segundos, pero hay truco.",
             "Solo ha cambiado una figura. ¿Ves cuál?",
         ],
     }
@@ -142,11 +142,8 @@ def main():
     parser.add_argument("--date", type=date.fromisoformat, required=True)
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
     parser.add_argument("--preview", action="store_true", help="Generar también una imagen fija")
-    parser.add_argument("--voice-model", type=Path, help="Modelo ONNX local para narrar el reto")
-    parser.add_argument("--voice-bank", type=Path, help="Archivo de voces de Kokoro junto al modelo ONNX")
+    parser.add_argument("--voice-model", type=Path, help="Modelo ONNX local de Piper")
     args = parser.parse_args()
-    if args.voice_bank and not args.voice_model:
-        parser.error("--voice-bank requiere --voice-model")
     from render import render_video
 
     item = challenge(args.date)
@@ -156,7 +153,7 @@ def main():
     media.mkdir(exist_ok=True)
     filename = f"reto-{args.date}.mp4"
     item["narrated"] = bool(args.voice_model and item.get("voice"))
-    render_video(item, media / filename, args.preview, args.voice_model, args.voice_bank)
+    render_video(item, media / filename, args.preview, args.voice_model)
     item["video"] = f"./videos/{filename}"
     (args.output / "reto.json").write_text(
         json.dumps(item, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
