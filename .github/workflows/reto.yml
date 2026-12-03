@@ -6,6 +6,8 @@ on:
       timezone: 'Europe/Madrid'
     - cron: '17 7 * * *'
       timezone: 'Europe/Madrid'
+    - cron: '20,50 8,9,13,17-23 * * *'
+      timezone: 'Europe/Madrid'
   workflow_dispatch:
     inputs:
       publish_social:
@@ -16,6 +18,14 @@ on:
         description: 'Fecha de vista previa (AAAA-MM-DD). Solo genera el archivo descargable.'
         type: string
         default: ''
+      verify_social:
+        description: 'Comprobar el envío en Buffer. Inspeccionar solo consulta.'
+        type: choice
+        options:
+          - 'off'
+          - inspect
+          - recover
+        default: 'off'
 
 concurrency:
   group: reto-diario
@@ -26,6 +36,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event.schedule != '20,50 8,9,13,17-23 * * *' && inputs.verify_social != 'inspect' && inputs.verify_social != 'recover'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -161,3 +172,24 @@ jobs:
           printf '%s\n' "$CHALLENGE" > dist/reto.json
           python3 buffer_post.py --site "$SITE_URL" --date "$DAY" || status=1
           exit "$status"
+
+  verify:
+    if: vars.AUTO_PUBLICAR == 'true' && (github.event.schedule == '20,50 8,9,13,17-23 * * *' || inputs.verify_social == 'inspect' || inputs.verify_social == 'recover')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirmar publicaciones y recuperar las pendientes
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_ORGANIZATION: ${{ vars.BUFFER_ORGANIZATION }}
+          BUFFER_INSTAGRAM_CHANNEL: ${{ vars.BUFFER_INSTAGRAM_CHANNEL }}
+          BUFFER_TIKTOK_CHANNEL: ${{ vars.BUFFER_TIKTOK_CHANNEL }}
+          SITE_URL: https://pillaloen30.github.io/pillaloen30/
+          MODE: ${{ inputs.verify_social }}
+        run: |
+          options=()
+          if [ "$MODE" = inspect ]; then
+            options+=(--dry-run)
+          fi
+          python3 buffer_post.py --site "$SITE_URL" --verify "${options[@]}"
