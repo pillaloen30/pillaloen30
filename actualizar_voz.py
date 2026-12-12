@@ -1,0 +1,116 @@
+"""Modo manual de mantenimiento. Solo sustituye el vídeo de un reto programado."""
+from datetime import datetime, date, timedelta
+from hashlib import sha256
+import json
+import os
+import time
+from urllib.request import urlopen
+from urllib.parse import urljoin
+
+import buffer_post as buffer
+from reto import challenge
+from voz_a2 import VERSION
+
+FIELDS = "id text status schedulingType dueAt externalLink assets { type source }"
+
+
+def get_post(pid):
+    query = "query { post(input: {id: %s}) { %s } }" % (json.dumps(pid), FIELDS)
+    return buffer.api(query)["post"]
+
+
+def eligible(before, prefix, now):
+    return (
+        before and before["status"] == "scheduled" and not before.get("externalLink")
+        and before.get("schedulingType") == "automatic"
+        and (before.get("text") or "").startswith(prefix)
+        and before.get("dueAt")
+        and datetime.fromisoformat(before["dueAt"]) > now + timedelta(minutes=5)
+        and len(before.get("assets") or []) == 1
+        and before["assets"][0]["type"].lower() == "video"
+    )
+
+
+def replace(before, url):
+    # No enviar campos de programación, descripción, canal ni metadatos de red.
+    result = buffer.api("""mutation {
+      editPost(input: {id: %s, assets: [{video: {url: %s, metadata: {thumbnailOffset: 1000}}}]}) {
+        ... on PostActionSuccess { post { id } }
+        ... on MutationError { message }
+      }
+    }""" % (json.dumps(before["id"]), json.dumps(url)))["editPost"]
+    if (result.get("post") or {}).get("id") != before["id"]:
+        raise RuntimeError(result.get("message") or "Buffer no confirmó la edición.")
+    for i in range(5):
+        if i:
+            time.sleep(8)
+        updated = get_post(before["id"])
+        if not updated or any(updated[k] != before[k] for k in ("id", "status", "text", "dueAt", "schedulingType")):
+            raise RuntimeError("Revisar el estado y horario de la entrada editada.")
+        assets = updated.get("assets") or []
+        if (len(assets) == 1 and assets[0]["type"].lower() == "video" and
+                assets[0].get("source") and assets[0]["source"] != before["assets"][0]["source"]):
+            return
+    raise RuntimeError("Edición aceptada. No se pudo confirmar el cambio del vídeo en Buffer.")
+
+
+def verify_file(url, digest):
+    for attempt in range(8):
+        if attempt:
+            time.sleep(9)
+        try:
+            with urlopen(url, timeout=30) as r:
+                if r.headers.get_content_type() == "video/mp4" and sha256(r.read(32*1024*1024)).hexdigest() == digest:
+                    return
+        except OSError:
+            pass
+    raise RuntimeError("El MP4 publicado no coincide con la versión A2. Se conserva la cola.")
+
+
+def refresh(org, channel, item, digest, site):
+    now = datetime.now(buffer.MADRID)
+    day = date.fromisoformat(item["date"])
+    expected = challenge(day)
+    if (item.get("voice_version") != VERSION or not item.get("narrated") or
+            any(item.get(k) != v for k,v in expected.items()) or
+            item["video"] != f"./videos/reto-{day}.mp4" or len(digest) != 64):
+        raise RuntimeError("El fichero y la ficha de A2 no coinciden con el reto.")
+    prefix = f"Reto {item['number']:03d} | "
+    label = f"{channel['service']} · {day}"
+    posts = buffer.matching_posts(org, channel["id"], prefix, now)
+    if not posts or all(p["status"] == "sent" or p.get("externalLink") for p in posts):
+        print(f"{label}: sin entrada pendiente. Sin cambios.")
+        return
+    if len(posts) != 1 or posts[0]["status"] != "scheduled":
+        raise RuntimeError("Hay otra entrada o el estado no permite editar.")
+    pid = posts[0]["id"]
+    before = get_post(pid)
+    if not eligible(before, prefix, now):
+        raise RuntimeError("El envío no está pendiente, es inminente o su contenido es distinto.")
+    url = urljoin(site.rstrip("/") + "/", item["video"]) + "?voz=" + VERSION + "-" + digest[:16]
+    due = datetime.fromisoformat(before["dueAt"]).astimezone(buffer.MADRID)
+    if before["assets"][0]["source"] == url:
+        print(f"{label}: ya usa A2 para las {due:%H:%M} de Madrid.")
+        return
+    verify_file(url, digest)
+    if get_post(pid) != before or not eligible(before, prefix, datetime.now(buffer.MADRID)):
+        raise RuntimeError("La entrada cambió durante la comprobación. Sin cambios.")
+    replace(before, url)
+    print(f"{label}: vídeo A2 actualizado y verificado. Misma entrada, texto y hora {due:%H:%M} de Madrid.")
+
+
+if __name__ == "__main__":
+    destinations = buffer.destinations(os.getenv("BUFFER_ORGANIZATION"))
+    errors = []
+    for key in ["NEXT_CHALLENGE", "CHALLENGE"]:
+        data = json.loads(os.environ[key])
+        for network, targets in destinations.items():
+            try:
+                if len(targets) != 1:
+                    raise RuntimeError("Canal no identificado de forma unívoca.")
+                org, target = targets[0]
+                refresh(org, target, data, os.environ[key + "_SHA"], os.environ["SITE_URL"])
+            except (RuntimeError, ValueError, KeyError) as error:
+                errors.append(f"{network} {data['date']}: {error}")
+    if errors:
+        raise SystemExit("\n".join(errors))
