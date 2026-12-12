@@ -19,12 +19,13 @@ on:
         type: string
         default: ''
       verify_social:
-        description: 'Comprobar el envío en Buffer. Inspeccionar solo consulta.'
+        description: 'Buffer. inspect solo consulta. voz_a2 solo sustituye vídeos pendientes.'
         type: choice
         options:
           - 'off'
           - inspect
           - recover
+          - voz_a2
         default: 'off'
 
 concurrency:
@@ -42,6 +43,8 @@ jobs:
     outputs:
       day: ${{ steps.day.outputs.value }}
       challenge: ${{ steps.render.outputs.challenge }}
+      sha: ${{ steps.render.outputs.sha }}
+      next_sha: ${{ steps.tomorrow.outputs.sha }}
       next_day: ${{ steps.tomorrow.outputs.day }}
       next_challenge: ${{ steps.tomorrow.outputs.challenge }}
     steps:
@@ -56,22 +59,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
           python -m pip install -r requirements.txt
-          python -m pip install piper-tts==1.4.1
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/pillaloen30/piper
-          key: piper-davefx-v1-0-0
-      - name: Preparar la voz española de Piper
-        run: |
-          model_dir="$HOME/.cache/pillaloen30/piper"
-          model="es_ES-davefx-medium.onnx"
-          source="https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/es/es_ES/davefx/medium"
-          mkdir -p "$model_dir"
-          if [ ! -s "$model_dir/$model" ] || [ ! -s "$model_dir/$model.json" ]; then
-            curl --fail --silent --show-error --location --retry 3 --max-time 160 "$source/$model" -o "$model_dir/$model"
-            curl --fail --silent --show-error --location --retry 3 --max-time 30 "$source/$model.json" -o "$model_dir/$model.json"
-          fi
-          echo "6658b03b1a6c316ee4c265a9896abc1393353c2d9e1bca7d66c2c442e222a917  $model_dir/$model" | sha256sum -c
+      - name: Comprobar las locuciones A2 y la edición de cola
+        run: python -m unittest test_voz_a2
       - id: day
         env:
           TZ: Europe/Madrid
@@ -88,7 +77,8 @@ jobs:
         env:
           DAY: ${{ steps.day.outputs.value }}
         run: |
-          python reto.py --date "$DAY" --voice-model "$HOME/.cache/pillaloen30/piper/es_ES-davefx-medium.onnx"
+          python reto.py --date "$DAY"
+          echo "sha=$(sha256sum dist/videos/reto-$DAY.mp4 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           python -c 'import json; print("challenge=" + json.dumps(json.load(open("dist/reto.json"))))' >> "$GITHUB_OUTPUT"
       - name: Preparar el reto de mañana
         id: tomorrow
@@ -98,8 +88,9 @@ jobs:
         run: |
           next_day=$(date -u -d "$DAY +1 day" +%F)
           next_output="$RUNNER_TEMP/reto-manana"
-          python reto.py --date "$next_day" --output "$next_output" --voice-model "$HOME/.cache/pillaloen30/piper/es_ES-davefx-medium.onnx"
+          python reto.py --date "$next_day" --output "$next_output"
           cp "$next_output/videos/reto-$next_day.mp4" dist/videos/
+          echo "sha=$(sha256sum dist/videos/reto-$next_day.mp4 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "day=$next_day" >> "$GITHUB_OUTPUT"
           python -c 'import json, sys; print("challenge=" + json.dumps(json.load(open(sys.argv[1]))))' "$next_output/reto.json" >> "$GITHUB_OUTPUT"
       - name: Conservar vídeos recientes para las publicaciones en cola
@@ -148,7 +139,7 @@ jobs:
 
   social:
     needs: [build, deploy]
-    if: vars.AUTO_PUBLICAR == 'true' && (github.event_name == 'schedule' || inputs.publish_social)
+    if: vars.AUTO_PUBLICAR == 'true' && inputs.verify_social != 'voz_a2' && (github.event_name == 'schedule' || inputs.publish_social)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -172,6 +163,26 @@ jobs:
           printf '%s\n' "$CHALLENGE" > dist/reto.json
           python3 buffer_post.py --site "$SITE_URL" --date "$DAY" || status=1
           exit "$status"
+
+  revoice:
+    needs: [build, deploy]
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_social == 'voz_a2' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sustituir solo el vídeo de las entradas pendientes y comprobar el horario
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_ORGANIZATION: ${{ vars.BUFFER_ORGANIZATION }}
+          BUFFER_INSTAGRAM_CHANNEL: ${{ vars.BUFFER_INSTAGRAM_CHANNEL }}
+          BUFFER_TIKTOK_CHANNEL: ${{ vars.BUFFER_TIKTOK_CHANNEL }}
+          SITE_URL: ${{ needs.deploy.outputs.url }}
+          CHALLENGE: ${{ needs.build.outputs.challenge }}
+          CHALLENGE_SHA: ${{ needs.build.outputs.sha }}
+          NEXT_CHALLENGE: ${{ needs.build.outputs.next_challenge }}
+          NEXT_CHALLENGE_SHA: ${{ needs.build.outputs.next_sha }}
+        run: python3 actualizar_voz.py
 
   verify:
     if: vars.AUTO_PUBLICAR == 'true' && (github.event.schedule == '20,50 8,9,13,17-23 * * *' || inputs.verify_social == 'inspect' || inputs.verify_social == 'recover')
