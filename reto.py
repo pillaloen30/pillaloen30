@@ -144,7 +144,7 @@ def main():
     parser.add_argument("--date", type=date.fromisoformat, required=True)
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
     parser.add_argument("--preview", action="store_true", help="Generar también una imagen fija")
-    parser.add_argument("--voice-model", type=Path, help="Modelo ONNX local de Piper")
+    parser.add_argument("--voice-model", type=Path, help="Modelo ONNX para recrear fechas anteriores a A2")
     args = parser.parse_args()
     from render import render_video
 
@@ -154,7 +154,10 @@ def main():
     media = args.output / "videos"
     media.mkdir(exist_ok=True)
     filename = f"reto-{args.date}.mp4"
-    item["narrated"] = bool(args.voice_model and item.get("voice"))
+    if item.get("voice") and args.date >= HARDER_FROM:
+        from voz_a2 import VERSION
+        item["voice_version"] = VERSION
+    item["narrated"] = bool(item.get("voice") and (item.get("voice_version") or args.voice_model))
     render_video(item, media / filename, args.preview, args.voice_model)
     item["video"] = f"./videos/{filename}"
     (args.output / "reto.json").write_text(

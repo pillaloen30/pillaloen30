@@ -2,7 +2,9 @@
 
 Los retos nuevos alternan una cuadrícula de 36 números parecidos, dos series numéricas entrelazadas y una prueba de cinco segundos para detectar un cambio entre 25 figuras. Los vídeos muestran el juego desde el primer fotograma, añaden una pista a mitad del reto y revelan la solución a los 25 segundos. Las descripciones y etiquetas rotan por formato.
 
-La narración se sintetiza en GitHub Actions con [Piper](https://github.com/OHF-Voice/piper1-gpl) y la [voz DaveFX](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/es/es_ES/davefx/medium), entrenada con datos CC0. Se ajustan las pausas y el tono del final de frase. La voz se mezcla con el ritmo y los efectos originales dentro del MP4. La pista, la pregunta final y la invitación a comentar aparecen cuando se dicen. Buffer recibe la indicación de voz generada por IA en los vídeos narrados.
+La voz de los vídeos es **A2 Continua**. El generador monta automáticamente la introducción, la pista y el cierre en función del tablero. Las locuciones se generaron con una referencia sintética propia y Qwen3-TTS. Están guardadas en `voz_a2.ogg`, con índices y verificaciones en `voz_a2.py`. La automatización diaria no requiere un servicio de voz, un ordenador encendido ni descargar el modelo. Si se añaden nuevos guiones, hay que grabar sus tomas A2 y actualizar el índice. Para un formato sin locución válida, se detiene el montaje para evitar que cambie el locutor o se lean cifras equivocadas.
+
+Créditos de las locuciones y su referencia sintética, con ajustes propios de pronunciación, prosodia y mezcla. Qwen3-TTS VoiceDesign y Base, Pocket TTS y [adaptación castellana de inferencekey](https://huggingface.co/inferencekey/pocket-tts-spanish-24l-castilian) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), Piper es_ES-sharvard y [datos Sharvard](https://datashare.ed.ac.uk/handle/10283/574) ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)).
 
 Un reto visual nuevo cada día. La web permite jugar durante 30 segundos y compartir el resultado. El vídeo vertical dura 30 segundos e incluye cuenta atrás, un sonido original y la solución. El generador alterna entre encontrar al intruso, completar una serie y memorizar un tablero.
 
@@ -59,3 +61,7 @@ python -m http.server 8080 --directory dist
 ```
 
 Abre [localhost:8080](http://localhost:8080) para jugar. El MP4, la imagen opcional y la web quedan en `dist/`. Generar el contenido no llama a ninguna API de IA. Puedes cambiar la fecha para ver otros retos.
+
+## Renovar el audio de una entrada en espera
+
+En Reto diario, el modo manual `verify_social=voz_a2`, sin fecha de vista previa, genera los MP4 de hoy y mañana. Antes de editar comprueba la huella SHA-256 de cada vídeo servido por Pages. En los dos canales configurados sustituye únicamente el vídeo de un reto automático que siga programado. Comprueba después el identificador, la fecha, el estado, el texto y el cambio del archivo. Omite las publicaciones enviadas y los huecos sin entrada. Ante un duplicado o un envío inminente no modifica esa entrada. Esta operación no crea publicaciones ni cambia las horas.

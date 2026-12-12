@@ -334,6 +334,11 @@ def shape_voice_ending(encoder, samples, semitones):
 
 
 def synthesize(encoder, model, item, workspace):
+    if item.get("voice_version"):
+        from voz_a2 import VERSION, narrate
+        if item["voice_version"] != VERSION:
+            raise ValueError("Versión de locución no reconocida")
+        return narrate(encoder, item, AUDIO_RATE, REVEAL, DURATION)
     from onnxruntime import disable_telemetry_events
     from piper import PiperVoice, SynthesisConfig
 
