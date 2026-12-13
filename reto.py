@@ -36,6 +36,13 @@ def first_challenge(day, rng):
 
 def challenge(day):
     number = max(1, (day - FIRST_DAY).days + 1)
+    from casos import START, story
+    if day >= START:
+        return dict(story(day), number=number, date=day.isoformat())
+    return legacy_challenge(day)
+
+def legacy_challenge(day):
+    number = max(1, (day - FIRST_DAY).days + 1)
     rng = random.Random(day.toordinal())
     if number == 1:
         return first_challenge(day, rng)
@@ -146,7 +153,6 @@ def main():
     parser.add_argument("--preview", action="store_true", help="Generar también una imagen fija")
     parser.add_argument("--voice-model", type=Path, help="Modelo ONNX para recrear fechas anteriores a A2")
     args = parser.parse_args()
-    from render import render_video
 
     item = challenge(args.date)
     args.output.mkdir(parents=True, exist_ok=True)
@@ -154,11 +160,20 @@ def main():
     media = args.output / "videos"
     media.mkdir(exist_ok=True)
     filename = f"reto-{args.date}.mp4"
-    if item.get("voice") and args.date >= HARDER_FROM:
-        from voz_a2 import VERSION
+    if item["type"] == "story":
+        from relatos import render, VERSION
+        from web_reto import install
         item["voice_version"] = VERSION
-    item["narrated"] = bool(item.get("voice") and (item.get("voice_version") or args.voice_model))
-    render_video(item, media / filename, args.preview, args.voice_model)
+        render(item, media / filename, args.preview)
+        item["narrated"] = True
+        install(args.output)
+    else:
+        from render import render_video
+        if item.get("voice") and args.date >= HARDER_FROM:
+            from voz_a2 import VERSION
+            item["voice_version"] = VERSION
+        item["narrated"] = bool(item.get("voice") and (item.get("voice_version") or args.voice_model))
+        render_video(item, media / filename, args.preview, args.voice_model)
     item["video"] = f"./videos/{filename}"
     (args.output / "reto.json").write_text(
         json.dumps(item, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",

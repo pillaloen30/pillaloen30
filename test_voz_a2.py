@@ -1,26 +1,39 @@
 """Pruebas locales. Las llamadas a Buffer se simulan siempre."""
+
 from datetime import datetime, date, timedelta, timezone
 import shutil
 import unittest
 from unittest.mock import patch
 
 from actualizar_voz import eligible, replace, refresh
-from reto import challenge
-from voz_a2 import narrate, parts, VERSION
+from reto import challenge, legacy_challenge
+from voz_a2 import narrate, parts
+from relatos import VERSION, TITULOS, tracks, load, mix, FPS, SR, overlay
+from casos import START, CAT, LEVELS, CODES, score, rotations, ABCD
+from buffer_post import caption_for
+from collections import Counter
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 class A2Tests(unittest.TestCase):
     def setUp(self):
         self.now = datetime.now(timezone.utc)
-        self.post = dict(id="test", status="scheduled", text="Reto 015 | Memoria",
-                         schedulingType="automatic", externalLink=None,
-                         dueAt=(self.now+timedelta(days=1)).isoformat(),
-                         assets=[{"type": "video", "source": "primero"}])
+        self.post = dict(
+            id="test",
+            status="scheduled",
+            text="Reto 015 | Memoria",
+            schedulingType="automatic",
+            externalLink=None,
+            dueAt=(self.now + timedelta(days=1)).isoformat(),
+            assets=[{"type": "video", "source": "primero"}],
+        )
 
     def test_calendar(self):
         samples = {}
         for n in range(366):
-            item = challenge(date(2026, 12, 13) + timedelta(days=n))
+            item = legacy_challenge(date(2026, 12, 13) + timedelta(days=n))
             samples[parts(item)] = item
         self.assertEqual(len(samples), 7)
         for item in samples.values():
@@ -30,10 +43,17 @@ class A2Tests(unittest.TestCase):
             self.assertTrue(25 < marks["question"] < marks["comments"] < 30)
 
     def test_locked(self):
-        for changes in (dict(status="draft"), dict(externalLink="enviado"), dict(status="sending"),
-                        dict(status="sent"), dict(status="error"), dict(assets=[]),
-                        dict(schedulingType="notification"), dict(text="Otro"),
-                        dict(dueAt=self.now.isoformat())):
+        for changes in (
+            dict(status="draft"),
+            dict(externalLink="enviado"),
+            dict(status="sending"),
+            dict(status="sent"),
+            dict(status="error"),
+            dict(assets=[]),
+            dict(schedulingType="notification"),
+            dict(text="Otro"),
+            dict(dueAt=self.now.isoformat()),
+        ):
             self.assertFalse(eligible(self.post | changes, "Reto 015 | ", self.now))
         self.assertTrue(eligible(self.post, "Reto 015 | ", self.now))
 
@@ -41,13 +61,21 @@ class A2Tests(unittest.TestCase):
     @patch("actualizar_voz.buffer.api")
     def test_edit_media_only(self, api, read):
         api.return_value = {"editPost": {"post": {"id": "test"}}}
-        read.return_value = self.post | {"assets": [{"type":"video", "source":"segundo"}]}
+        read.return_value = self.post | {"assets": [{"type": "video", "source": "segundo"}]}
         replace(self.post, "https://example.org/a2.mp4")
         api.assert_called_once()
         query = api.call_args[0][0]
         self.assertIn("editPost", query)
         self.assertIn("a2.mp4", query)
-        for word in ("text:", "dueAt:", "mode:", "schedulingType:", "createPost", "deletePost", "publishPostNow"):
+        for word in (
+            "text:",
+            "dueAt:",
+            "mode:",
+            "schedulingType:",
+            "createPost",
+            "deletePost",
+            "publishPostNow",
+        ):
             self.assertNotIn(word, query)
         read.return_value = read.return_value | {"dueAt": self.now.isoformat()}
         with self.assertRaises(RuntimeError):
@@ -56,13 +84,85 @@ class A2Tests(unittest.TestCase):
     @patch("actualizar_voz.buffer.matching_posts")
     @patch("actualizar_voz.buffer.api")
     def test_missing_or_duplicate(self, api, matches):
-        day = date(2026,12,13)
-        data = challenge(day) | dict(voice_version=VERSION, narrated=True, video=f"./videos/reto-{day}.mp4")
-        args = ("org", {"service":"instagram","id":"test"},data,"a"*64,"https://example.org")
-        for value in ([], [self.post | {"status":"sent"}]):
-            matches.return_value=value
+        day = date(2026, 12, 13)
+        data = challenge(day) | dict(
+            voice_version=VERSION, narrated=True, video=f"./videos/reto-{day}.mp4"
+        )
+        args = ("org", {"service": "instagram", "id": "test"}, data, "a" * 64, "https://example.org")
+        for value in ([], [self.post | {"status": "sent"}]):
+            matches.return_value = value
             refresh(*args)
-        matches.return_value=[self.post,self.post]
+        matches.return_value = [self.post, self.post]
         with self.assertRaises(RuntimeError):
             refresh(*args)
         api.assert_not_called()
+
+    @patch("actualizar_voz.get_post")
+    @patch("actualizar_voz.buffer.api")
+    def test_story_edit(self, api, read):
+        caption = caption_for(challenge(START))
+        api.return_value = {"editPost": {"post": {"id": "test"}}}
+        read.return_value = self.post | dict(text=caption, assets=[dict(type="video", source="nuevo")])
+        replace(self.post, "https://example.org/historia.mp4", caption)
+        request = api.call_args[0][0]
+        self.assertIn("editPost", request)
+        self.assertIn(json.dumps(caption, ensure_ascii=False), request)
+        for word in ("dueAt:", "mode:", "schedulingType:", "createPost", "deletePost", "publishPostNow"):
+            self.assertNotIn(word, request)
+        read.return_value["text"] = "Reto equivocado"
+        with self.assertRaises(RuntimeError):
+            replace(self.post, "https://example.org/historia.mp4", caption)
+
+    def test_variety(self):
+        seen = set()
+        for block in range(20):
+            entries = [challenge(START + timedelta(days=i + block * 20)) for i in range(20)]
+            self.assertEqual(set(CAT), {q["scene"] for q in entries})
+            self.assertEqual(Counter(q["difficulty"] for q in entries), dict(zip(LEVELS, [2, 5, 9, 4])))
+            self.assertEqual(4, sum(q["show_solution"] for q in entries))
+            for q in entries:
+                self.assertEqual(json.loads(json.dumps(q)), q)
+                self.assertTrue(q["solution"])
+                self.assertTrue(caption_for(q).startswith(f"Reto {q['number']:03d} | "))
+                self.assertIn(q["opening"], caption_for(q))
+                self.assertTrue(not q["choices"] or q["choices"].count(q["solution"]) == 1)
+                board = (q["scene"], json.dumps(q["board"], sort_keys=True))
+                self.assertNotIn(board, seen)
+                seen.add(board)
+                if q["scene"] == "caja":
+                    clues = q["board"]["clues"]
+                    self.assertEqual(
+                        [q["solution"]],
+                        [s for s in CODES if all(score(s, g) == (a, b) for g, a, b in clues)],
+                    )
+                if q["scene"] == "astro":
+                    ref = q["board"]["ref"]
+                    forms = q["board"]["forms"]
+                    self.assertEqual(4, len(set(map(str, forms))))
+                    for points in [ref] + forms:
+                        self.assertEqual(8, len(set(map(tuple, points))))
+                    self.assertEqual(
+                        [q["solution"]],
+                        [ABCD[i] for i, f in enumerate(forms) if f in list(rotations(ref))],
+                    )
+
+    def test_montage(self):
+        from escenas import base
+
+        for key in list(TITULOS) + ["fin1", "fin2", "fin3", "fin4"]:
+            self.assertGreater(len(load(key)), SR * 2.5)
+        with TemporaryDirectory() as tmp:
+            for i in range(20):
+                item = challenge(START + timedelta(days=i))
+                key, ending = tracks(item)
+                with self.subTest(key=key):
+                    board = base(item)
+                    a, b = load(key), load(ending)
+                    start, stop, total = mix(item, a, b, Path(tmp) / "test.wav")
+                    self.assertGreater(start / FPS, len(a) / SR)
+                    self.assertEqual(stop - start, 30 * FPS)
+                    self.assertGreater((total - stop) / FPS, len(b) / SR)
+                    for frame in (0, start - 1, start, stop - 1, stop, total - 1):
+                        self.assertEqual(
+                            overlay(board.copy(), item, key, frame, start, stop, a).size, (720, 1280)
+                        )

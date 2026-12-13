@@ -1,19 +1,19 @@
 # Píllalo en 30
 
-Los retos nuevos alternan una cuadrícula de 36 números parecidos, dos series numéricas entrelazadas y una prueba de cinco segundos para detectar un cambio entre 25 figuras. Los vídeos muestran el juego desde el primer fotograma, añaden una pista a mitad del reto y revelan la solución a los 25 segundos. Las descripciones y etiquetas rotan por formato.
+A partir del 13 de diciembre de 2026 cada bloque de veinte días tiene veinte juegos distintos. Hay casos de detectives, constelaciones, rutas de coste mínimo, lógica de declaraciones, probabilidad condicionada, juegos de palabras, memoria y estrategia. Cada bloque incluye dos retos fáciles, cinco medios, nueve difíciles y cuatro muy difíciles. Se muestran cuatro soluciones por bloque, siempre después del reloj. La web permite comprobar cualquier respuesta tras jugar.
 
-La voz de los vídeos es **A2 Continua**. El generador monta automáticamente la introducción, la pista y el cierre en función del tablero. Las locuciones se generaron con una referencia sintética propia y Qwen3-TTS. Están guardadas en `voz_a2.ogg`, con índices y verificaciones en `voz_a2.py`. La automatización diaria no requiere un servicio de voz, un ordenador encendido ni descargar el modelo. Si se añaden nuevos guiones, hay que grabar sus tomas A2 y actualizar el índice. Para un formato sin locución válida, se detiene el montaje para evitar que cambie el locutor o se lean cifras equivocadas.
+La voz masculina **A2 Continua** presenta el problema. A continuación hay 30 segundos completos para resolverlo y un cierre que invita a comentar y seguir la cuenta. Las locuciones se generaron con Qwen3-TTS y una referencia sintética propia. `relatos.zip` incluye 21 presentaciones, cuatro cierres y su índice con guiones y huellas SHA-256. El montaje diario no descarga modelos ni requiere una API de pago. Cada nuevo guion requiere grabar y validar su locución. Para reproducir las fechas anteriores se conservan el generador y el banco de audio anteriores.
+
+`casos.py` reconstruye el historial a partir de las fechas y las semillas fijas. Conserva el orden del catálogo y usa otra fecha de inicio para futuras versiones. `escenas.py` dibuja el tablero, `relatos.py` monta el vídeo y `web_reto.py` adapta el juego a la web. Ejecuta `python -m unittest test_voz_a2` para comprobar los primeros 400 tableros, las pistas, la sincronización y la edición simulada de la cola.
 
 Créditos de las locuciones y su referencia sintética, con ajustes propios de pronunciación, prosodia y mezcla. Qwen3-TTS VoiceDesign y Base, Pocket TTS y [adaptación castellana de inferencekey](https://huggingface.co/inferencekey/pocket-tts-spanish-24l-castilian) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), Piper es_ES-sharvard y [datos Sharvard](https://datashare.ed.ac.uk/handle/10283/574) ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)).
-
-Un reto visual nuevo cada día. La web permite jugar durante 30 segundos y compartir el resultado. El vídeo vertical dura 30 segundos e incluye cuenta atrás, un sonido original y la solución. El generador alterna entre encontrar al intruso, completar una serie y memorizar un tablero.
 
 ## Identidad
 
 - Nombre visible en las dos redes. **Píllalo en 30**
 - Usuario propuesto. **@pillaloen30**. Si ya está ocupado, prueba **@pillalo.en30** en las dos redes.
-- Bio para Instagram. **¿Lo pillas antes de que salga la solución? ⚡ Un reto visual al día. Comenta tu tiempo ↓**
-- Bio para TikTok. **Un reto visual al día ⚡ ¿Lo pillas antes de la solución?**
+- Bio para Instagram. **¿Lo pillas en 30 segundos? ⚡ Un reto visual al día. Comenta tu tiempo ↓**
+- Bio para TikTok. **Un reto visual al día ⚡ ¿Lo pillas en 30 segundos?**
 - Avatar. Abre `site/avatar.svg`. En el paquete también se incluye en PNG para subirlo directamente.
 
 ## Abrir las cuentas
@@ -56,12 +56,12 @@ Requisitos. Python 3.12 o compatible, FFmpeg y las fuentes DejaVu Sans. En Linux
 
 ```shell
 python -m pip install -r requirements.txt
-python reto.py --date 2026-11-29 --preview
+python reto.py --date 2026-12-13 --preview
 python -m http.server 8080 --directory dist
 ```
 
 Abre [localhost:8080](http://localhost:8080) para jugar. El MP4, la imagen opcional y la web quedan en `dist/`. Generar el contenido no llama a ninguna API de IA. Puedes cambiar la fecha para ver otros retos.
 
-## Renovar el audio de una entrada en espera
+## Renovar un reto en espera
 
-En Reto diario, el modo manual `verify_social=voz_a2`, sin fecha de vista previa, genera los MP4 de hoy y mañana. Antes de editar comprueba la huella SHA-256 de cada vídeo servido por Pages. En los dos canales configurados sustituye únicamente el vídeo de un reto automático que siga programado. Comprueba después el identificador, la fecha, el estado, el texto y el cambio del archivo. Omite las publicaciones enviadas y los huecos sin entrada. Ante un duplicado o un envío inminente no modifica esa entrada. Esta operación no crea publicaciones ni cambia las horas.
+En Reto diario, el modo manual `verify_social=voz_a2`, sin fecha de vista previa, genera los MP4 de hoy y mañana. Antes de editar comprueba la huella SHA-256 de cada vídeo servido por Pages. En los dos canales configurados sustituye el vídeo y su descripción solo si el reto automático sigue programado. Comprueba después el identificador, la fecha, el estado, el texto y el cambio del archivo. Omite las publicaciones enviadas y los huecos sin entrada. Ante un duplicado o un envío inminente no modifica esa entrada. Esta operación no crea publicaciones ni cambia las horas.

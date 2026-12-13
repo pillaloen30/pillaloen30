@@ -192,9 +192,16 @@ def publish_existing(post_id, label):
                        f"Buffer no confirmó el reintento ({post['status']}).")
 
 
-def queue(channel, item, url, publish_at):
+def caption_for(item):
     prefix = f"Reto {item['number']:03d} | "
     mode = item["type"]
+    if mode == "story":
+        invitations = ("¿Qué pista te dio la respuesta? Cuéntalo en los comentarios.",
+                       "Deja tu respuesta y el razonamiento en los comentarios.",
+                       "¿Te ha bastado con 30 segundos? Deja tu respuesta abajo.",
+                       "¿Qué ha sido lo primero que has descartado? Te leo en comentarios.")
+        return "\n\n".join((prefix + item["opening"], invitations[item["number"]%4],
+                             "#PillaloEn30 #Acertijos #"+item["tag"]))
     descriptions = DESCRIPTIONS[mode]
     opening = descriptions[(item["number"] // 3) % len(descriptions)]
     if item["number"] == 1:
@@ -202,7 +209,11 @@ def queue(channel, item, url, publish_at):
     invitation = INVITATIONS[(item["number"] - 1) % len(INVITATIONS)]
     if not item.get("show_solution", True):
         invitation = "Deja tu respuesta en los comentarios."
-    caption = "\n\n".join((prefix + opening, invitation, HASHTAGS[mode]))
+    return "\n\n".join((prefix + opening, invitation, HASHTAGS[mode]))
+
+
+def queue(channel, item, url, publish_at):
+    caption = caption_for(item)
     platform = channel["service"].lower()
     disclosure = "true" if item.get("narrated") else "false"
     metadata = {

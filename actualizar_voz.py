@@ -1,4 +1,5 @@
-"""Modo manual de mantenimiento. Solo sustituye el vídeo de un reto programado."""
+"""Modo manual de mantenimiento. Actualiza el reto y la descripción de las entradas pendientes."""
+
 from datetime import datetime, date, timedelta
 from hashlib import sha256
 import json
@@ -9,7 +10,7 @@ from urllib.parse import urljoin
 
 import buffer_post as buffer
 from reto import challenge
-from voz_a2 import VERSION
+from relatos import VERSION
 
 FIELDS = "id text status schedulingType dueAt externalLink assets { type source }"
 
@@ -21,7 +22,9 @@ def get_post(pid):
 
 def eligible(before, prefix, now):
     return (
-        before and before["status"] == "scheduled" and not before.get("externalLink")
+        before
+        and before["status"] == "scheduled"
+        and not before.get("externalLink")
         and before.get("schedulingType") == "automatic"
         and (before.get("text") or "").startswith(prefix)
         and before.get("dueAt")
@@ -31,25 +34,33 @@ def eligible(before, prefix, now):
     )
 
 
-def replace(before, url):
-    # No enviar campos de programación, descripción, canal ni metadatos de red.
+def replace(before, url, caption=None):
+    # El horario y el canal son inmutables. Si cambia el juego, cambia su descripción.
+    text = "" if caption is None else "text: " + json.dumps(caption, ensure_ascii=False) + ", "
+    expected = before if caption is None else before | {"text": caption}
     result = buffer.api("""mutation {
-      editPost(input: {id: %s, assets: [{video: {url: %s, metadata: {thumbnailOffset: 1000}}}]}) {
+      editPost(input: {id: %s, %sassets: [{video: {url: %s, metadata: {thumbnailOffset: 1000}}}]}) {
         ... on PostActionSuccess { post { id } }
         ... on MutationError { message }
       }
-    }""" % (json.dumps(before["id"]), json.dumps(url)))["editPost"]
+    }""" % (json.dumps(before["id"]), text, json.dumps(url)))["editPost"]
     if (result.get("post") or {}).get("id") != before["id"]:
         raise RuntimeError(result.get("message") or "Buffer no confirmó la edición.")
     for i in range(5):
         if i:
             time.sleep(8)
         updated = get_post(before["id"])
-        if not updated or any(updated[k] != before[k] for k in ("id", "status", "text", "dueAt", "schedulingType")):
+        if not updated or any(
+            updated[k] != expected[k] for k in ("id", "status", "text", "dueAt", "schedulingType")
+        ):
             raise RuntimeError("Revisar el estado y horario de la entrada editada.")
         assets = updated.get("assets") or []
-        if (len(assets) == 1 and assets[0]["type"].lower() == "video" and
-                assets[0].get("source") and assets[0]["source"] != before["assets"][0]["source"]):
+        if (
+            len(assets) == 1
+            and assets[0]["type"].lower() == "video"
+            and assets[0].get("source")
+            and assets[0]["source"] != before["assets"][0]["source"]
+        ):
             return
     raise RuntimeError("Edición aceptada. No se pudo confirmar el cambio del vídeo en Buffer.")
 
@@ -60,7 +71,10 @@ def verify_file(url, digest):
             time.sleep(9)
         try:
             with urlopen(url, timeout=30) as r:
-                if r.headers.get_content_type() == "video/mp4" and sha256(r.read(32*1024*1024)).hexdigest() == digest:
+                if (
+                    r.headers.get_content_type() == "video/mp4"
+                    and sha256(r.read(32 * 1024 * 1024)).hexdigest() == digest
+                ):
                     return
         except OSError:
             pass
@@ -71,14 +85,21 @@ def refresh(org, channel, item, digest, site):
     now = datetime.now(buffer.MADRID)
     day = date.fromisoformat(item["date"])
     expected = challenge(day)
-    if (item.get("voice_version") != VERSION or not item.get("narrated") or
-            any(item.get(k) != v for k,v in expected.items()) or
-            item["video"] != f"./videos/reto-{day}.mp4" or len(digest) != 64):
+    if (
+        item.get("voice_version") != VERSION
+        or not item.get("narrated")
+        or any(item.get(k) != v for k, v in expected.items())
+        or item["video"] != f"./videos/reto-{day}.mp4"
+        or len(digest) != 64
+    ):
         raise RuntimeError("El fichero y la ficha de A2 no coinciden con el reto.")
     prefix = f"Reto {item['number']:03d} | "
     label = f"{channel['service']} · {day}"
     posts = buffer.matching_posts(org, channel["id"], prefix, now)
-    if not posts or all(p["status"] == "sent" or p.get("externalLink") for p in posts):
+    if posts and all(buffer.is_published(p) or p["status"] == "sent" for p in posts):
+        print(f"{label}: ya enviada. No se toca.")
+        return
+    if not posts:
         print(f"{label}: sin entrada pendiente. Sin cambios.")
         return
     if len(posts) != 1 or posts[0]["status"] != "scheduled":
@@ -89,14 +110,18 @@ def refresh(org, channel, item, digest, site):
         raise RuntimeError("El envío no está pendiente, es inminente o su contenido es distinto.")
     url = urljoin(site.rstrip("/") + "/", item["video"]) + "?voz=" + VERSION + "-" + digest[:16]
     due = datetime.fromisoformat(before["dueAt"]).astimezone(buffer.MADRID)
-    if before["assets"][0]["source"] == url:
+    if due.date() != day:
+        raise RuntimeError("La fecha del reto no coincide con la de la cola.")
+    if before["assets"][0]["source"] == url and before["text"] == buffer.caption_for(item):
         print(f"{label}: ya usa A2 para las {due:%H:%M} de Madrid.")
         return
     verify_file(url, digest)
     if get_post(pid) != before or not eligible(before, prefix, datetime.now(buffer.MADRID)):
         raise RuntimeError("La entrada cambió durante la comprobación. Sin cambios.")
-    replace(before, url)
-    print(f"{label}: vídeo A2 actualizado y verificado. Misma entrada, texto y hora {due:%H:%M} de Madrid.")
+    replace(before, url, buffer.caption_for(item))
+    print(
+        f"{label}: reto y descripción actualizados y verificados. Misma entrada y hora {due:%H:%M} de Madrid."
+    )
 
 
 if __name__ == "__main__":
