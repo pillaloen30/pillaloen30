@@ -123,7 +123,7 @@ class A2Tests(unittest.TestCase):
             for q in entries:
                 self.assertEqual(json.loads(json.dumps(q)), q)
                 self.assertTrue(q["solution"])
-                self.assertTrue(caption_for(q).startswith(f"Reto {q['number']:03d} | "))
+                self.assertFalse(caption_for(q).startswith(f"Reto {q['number']:03d} | "))
                 self.assertIn(q["opening"], caption_for(q))
                 self.assertTrue(not q["choices"] or q["choices"].count(q["solution"]) == 1)
                 board = (q["scene"], json.dumps(q["board"], sort_keys=True))

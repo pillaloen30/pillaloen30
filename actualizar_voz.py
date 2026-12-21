@@ -20,13 +20,15 @@ def get_post(pid):
     return buffer.api(query)["post"]
 
 
-def eligible(before, prefix, now):
+def eligible(before, prefix, now, clean=None, asset=None):
     return (
         before
         and before["status"] == "scheduled"
         and not before.get("externalLink")
         and before.get("schedulingType") == "automatic"
-        and (before.get("text") or "").startswith(prefix)
+        and ((before.get("text") or "").startswith(prefix)
+             or clean is not None and before.get("text") == clean and
+             len(before.get("assets") or []) == 1 and buffer.matches_video_source(before["assets"][0].get("source"), asset))
         and before.get("dueAt")
         and datetime.fromisoformat(before["dueAt"]) > now + timedelta(minutes=5)
         and len(before.get("assets") or []) == 1
@@ -93,9 +95,11 @@ def refresh(org, channel, item, digest, site):
         or len(digest) != 64
     ):
         raise RuntimeError("El fichero y la ficha de A2 no coinciden con el reto.")
+    url = urljoin(site.rstrip("/") + "/", item["video"]) + "?voz=" + VERSION + "-" + digest[:16]
     prefix = f"Reto {item['number']:03d} | "
+    clean = buffer.caption_for(item)
     label = f"{channel['service']} · {day}"
-    posts = buffer.matching_posts(org, channel["id"], prefix, now)
+    posts = buffer.matching_posts(org, channel["id"], item, now, url)
     if posts and all(buffer.is_published(p) or p["status"] == "sent" for p in posts):
         print(f"{label}: ya enviada. No se toca.")
         return
@@ -106,9 +110,8 @@ def refresh(org, channel, item, digest, site):
         raise RuntimeError("Hay otra entrada o el estado no permite editar.")
     pid = posts[0]["id"]
     before = get_post(pid)
-    if not eligible(before, prefix, now):
+    if not eligible(before, prefix, now, clean, url):
         raise RuntimeError("El envío no está pendiente, es inminente o su contenido es distinto.")
-    url = urljoin(site.rstrip("/") + "/", item["video"]) + "?voz=" + VERSION + "-" + digest[:16]
     due = datetime.fromisoformat(before["dueAt"]).astimezone(buffer.MADRID)
     if due.date() != day:
         raise RuntimeError("La fecha del reto no coincide con la de la cola.")
@@ -116,7 +119,7 @@ def refresh(org, channel, item, digest, site):
         print(f"{label}: ya usa A2 para las {due:%H:%M} de Madrid.")
         return
     verify_file(url, digest)
-    if get_post(pid) != before or not eligible(before, prefix, datetime.now(buffer.MADRID)):
+    if get_post(pid) != before or not eligible(before, prefix, datetime.now(buffer.MADRID), clean, url):
         raise RuntimeError("La entrada cambió durante la comprobación. Sin cambios.")
     replace(before, url, buffer.caption_for(item))
     print(

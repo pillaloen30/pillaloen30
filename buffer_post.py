@@ -115,9 +115,18 @@ def check_video(url):
     raise RuntimeError("El MP4 aún no es accesible públicamente en GitHub Pages.")
 
 
-def matching_posts(organization, channel, prefix, now):
+def matches_video_source(source, expected):
+    return bool(source and expected and (
+        source == expected or source.split("?voz=", 1)[0] == expected.split("?voz=", 1)[0]
+    ))
+
+
+def matching_posts(organization, channel, item, now, asset_url):
+    prefix = f"Reto {item['number']:03d} | "
+    expected = " ".join(caption_for(item).split())
     recent = iso(now - timedelta(days=4))
     matches = []
+    ambiguous = False
     cursor = None
     while True:
         after = f", after: {json.dumps(cursor)}" if cursor else ""
@@ -130,16 +139,27 @@ def matching_posts(organization, channel, prefix, now):
               createdAt: {start: %s}
             }
           }) {
-            edges { node { text %s } }
+            edges { node { text assets { type source } %s } }
             pageInfo { hasNextPage endCursor }
           }
         }""" % (after, json.dumps(organization), json.dumps(channel), json.dumps(recent), POST_STATE))["posts"]
         for edge in posts["edges"]:
             node = edge["node"]
-            if (node["text"] or "").startswith(prefix):
+            text = node["text"] or ""
+            if text.startswith(prefix):
                 matches.append(node)
+                continue
+            if " ".join(text.split()) != expected:
+                continue
+            assets = node.get("assets") or []
+            if len(assets) == 1 and (assets[0].get("type") or "").lower() == "video" and matches_video_source(assets[0].get("source"), asset_url):
+                matches.append(node)
+            else:
+                ambiguous = True
         info = posts["pageInfo"]
         if not info["hasNextPage"]:
+            if ambiguous and not matches:
+                raise RuntimeError("Coincide el texto, pero Buffer no confirma que sea el mismo vídeo. No se programará un duplicado.")
             return matches
         cursor = info["endCursor"]
 
@@ -193,14 +213,13 @@ def publish_existing(post_id, label):
 
 
 def caption_for(item):
-    prefix = f"Reto {item['number']:03d} | "
     mode = item["type"]
     if mode == "story":
         invitations = ("¿Qué pista te dio la respuesta? Cuéntalo en los comentarios.",
                        "Deja tu respuesta y el razonamiento en los comentarios.",
                        "¿Te ha bastado con 30 segundos? Deja tu respuesta abajo.",
                        "¿Qué ha sido lo primero que has descartado? Te leo en comentarios.")
-        return "\n\n".join((prefix + item["opening"], invitations[item["number"]%4],
+        return "\n\n".join((item["opening"], invitations[item["number"]%4],
                              "#PillaloEn30 #Acertijos #"+item["tag"]))
     descriptions = DESCRIPTIONS[mode]
     opening = descriptions[(item["number"] // 3) % len(descriptions)]
@@ -209,7 +228,7 @@ def caption_for(item):
     invitation = INVITATIONS[(item["number"] - 1) % len(INVITATIONS)]
     if not item.get("show_solution", True):
         invitation = "Deja tu respuesta en los comentarios."
-    return "\n\n".join((prefix + opening, invitation, HASHTAGS[mode]))
+    return "\n\n".join((opening, invitation, HASHTAGS[mode]))
 
 
 def queue(channel, item, url, publish_at):
@@ -245,10 +264,10 @@ def queue(channel, item, url, publish_at):
 
 def reconcile(organization, channel, item, site, day, now, verify=False, dry_run=False):
     platform = channel["service"].lower()
-    prefix = f"Reto {item['number']:03d} | "
     label = f"{platform} · Reto {item['number']:03d} ({day:%d/%m})"
     planned = datetime.combine(day, clock_time(POSTING_HOURS[platform][day.weekday()]), MADRID)
-    posts = matching_posts(organization, channel["id"], prefix, now)
+    url = urljoin(site.rstrip("/") + "/", item["video"])
+    posts = matching_posts(organization, channel["id"], item, now, url)
     published = next((post for post in posts if is_published(post)), None)
     if published:
         check_publication(published, label)
@@ -273,7 +292,6 @@ def reconcile(organization, channel, item, site, day, now, verify=False, dry_run
     if posts and posts[0]["status"] in ("draft", "needs_approval"):
         raise RuntimeError("El vídeo está como borrador o pendiente de aprobación en Buffer.")
 
-    url = urljoin(site.rstrip("/") + "/", item["video"])
     if not verify and not posts and planned > now + timedelta(minutes=5):
         check_video(url)
         queue(channel, item, url, iso(planned))
