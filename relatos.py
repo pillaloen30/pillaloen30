@@ -8,7 +8,7 @@ from functools import lru_cache
 AUDIO = Path(__file__).with_suffix(".zip")
 SR = 48000
 FPS = 24
-VERSION = "relatos-a2-1"
+VERSION = "relatos-a2-comentarios-2"
 LETRAS = "ABCD"
 TITULOS = {
     "caja": [
@@ -72,18 +72,43 @@ def tracks(item):
     k = item["scene"]
     i = item["cycle"]
     intro = "caja2" if k == "caja" and i % 2 else k
-    end = (
-        "fin1"
-        if k == "caja"
-        else "fin2" if k in ("astro", "cubo", "puertas") else "fin" + str(3 + (item["number"] + i) % 2)
-    )
-    return intro, end
+    return intro, "comentarios"
+
+
+@lru_cache(maxsize=1)
+def comment_track():
+    """Montaje de las tomas originales A2, con un fundido de 6 ms entre sílabas."""
+    import numpy as np
+
+    # «¡Tiempo! ¿Lo has pillado?» + «Deja» + «lo en los comentarios y sígueme para más retos».
+    question = load("fin4")[:round(1.747*SR)]
+    verb = load("fin3")[round(1.65*SR):round(2.099*SR)]
+    rest = load("fin2")[round(2.925*SR):]
+    n = round(.006*SR)
+    blend = np.linspace(0, 1, n)
+    join = verb[-n:]*(1-blend) + rest[:n]*blend
+    return np.concatenate((question, verb[:-n], join, rest[n:])).astype("float32")
+
+
+def closing_overlay(v, elapsed, x, accent):
+    from escenas import C, I
+    from reto import COMMENT_PROMPT
+
+    if elapsed < 1.94:
+        v.txt(x, 1031, "¡Tiempo!" if elapsed < .93 else "¿Lo has pillado?", 39, accent, 557)
+    else:
+        v.box(x-280, 985, 560, 69, accent, 21)
+        v.txt(x, 1019, COMMENT_PROMPT, 34, I, 530)
+        if elapsed >= 3.42:
+            v.txt(x, 1084, "Sígueme para más retos", 26, C, 530)
 
 
 @lru_cache(maxsize=32)
 def load(k):
     import numpy as np
 
+    if k == "comentarios":
+        return comment_track()
     with ZipFile(AUDIO) as z:
         a = z.read(k + ".ogg")
         if hashlib.sha256(a).hexdigest() != json.loads(z.read("ficha.json"))[k]["sha256"]:
@@ -248,19 +273,7 @@ def overlay(im, it, k, frame, start, stop, a):
         left = (stop - frame) / FPS
         meter(v, 1045, t, 0.34 + max(0, 6 - left) * 0.13, accent, left)
     else:
-        u = (frame - stop) / FPS
-        if it["show_solution"]:
-            v.txt(350, 1007, "Solución  ·  " + it["solution"], 35, accent, 570)
-            v.txt(350, 1052, it["explanation"] or "¿Cómo lo has deducido?", 22, C, 583)
-            if u > 1.5:
-                v.txt(350, 1101, "Comenta tu respuesta y sígueme", 25, accent, 582)
-        else:
-            v.txt(
-                350, 1010, "¡Tiempo!" if u < 1.53 else "Deja tu respuesta en los comentarios", 33, C, 590
-            )
-            if u > 2.65:
-                v.box(117, 1052, 465, 61, accent, 30)
-                v.txt(350, 1083, "Sígueme para más retos", 28, I, 435)
+        closing_overlay(v, (frame-stop)/FPS, 350, accent)
     return im
 
 

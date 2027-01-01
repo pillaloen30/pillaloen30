@@ -596,7 +596,7 @@ def story(day):
         explanation=note,
         choices=options,
         board=data,
-        show_solution=idx in (4, 9, 13, 18),
+        show_solution=False,
         voice=k,
         cycle=cycle,
         opening=caption,

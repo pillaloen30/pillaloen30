@@ -44,7 +44,7 @@ def cine(r):
         if not set(names).issubset(" ".join(t for t,_ in group).split()):
             continue
         if essential([s for _,s in group], universe, lambda i: positions[i].index(seat)) is not None:
-            return (dict(names=sorted(names), order=names, seat=seat, rows=[t for t,_ in group]),
+            return (dict(names=sorted(names), seat=seat, rows=[t for t,_ in group]),
                     names[seat], "De izquierda a derecha, " + " · ".join(names) + ".")
     raise ValueError("No hay fila irreducible")
 
@@ -385,4 +385,4 @@ def edition(day):
     return dict(type="story", extreme=True, scene=k, voice=k, cycle=cycle,
                 label=title, prompt=prompt, opening=caption, tag=tag, board=board,
                 choices=choices, solution=answer, explanation=note,
-                difficulty="EXTREMO", show_solution=(delta+cycle)%5 == 0)
+                difficulty="EXTREMO", show_solution=False)

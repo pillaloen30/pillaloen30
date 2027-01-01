@@ -1,6 +1,6 @@
 # Píllalo en 30
 
-Desde el **3 de enero de 2027** el reto diario es siempre extremo. La fecha de corte preserva los vídeos, textos y enlaces ya programados para el 1 y el 2 de enero. El flujo sigue generando hoy y mañana con el mismo formato de archivos, locuciones A2 y 30 segundos completos de juego. Se revela la solución en dos de cada diez vídeos y la web permite comprobarla en todos.
+Desde el **3 de enero de 2027** el reto diario es siempre extremo. La fecha de corte preserva los vídeos, textos y enlaces ya programados para el 1 y el 2 de enero. El flujo sigue generando hoy y mañana con el mismo formato de archivos, locuciones A2 y 30 segundos completos de juego. Todos los vídeos cierran con «Déjalo en los comentarios» en voz y en pantalla. El vídeo y la descripción nunca dan la solución. La web indica si se ha acertado sin enseñar la respuesta ni el razonamiento.
 
 `extremo.py` alterna diez formatos en bloques de diez días. La fila de cine necesita las seis relaciones de las tres entradas. La caja exige cinco pistas sobre 30.240 claves sin repeticiones. Las declaraciones cruzadas y las cuentas se comprueban por enumeración. Las rutas comparan el gasto con y sin giros, y el puente exige que influyan las dos prohibiciones. Las fichas se resuelven contra un adversario óptimo. Las urnas combinan dos probabilidades condicionales mediante la probabilidad total. El dado y los mapas tienen tres alternativas que fallan por una única orientación. `cartel.py` dibuja el mismo tablero para el vídeo y el juego. La verificación de Buffer solo importa lógica de la biblioteca estándar.
 
@@ -8,7 +8,7 @@ Para generar una muestra sin publicarla, ejecuta `python reto.py --date 2027-01-
 
 ### Archivo
 
-El catálogo anterior, usado del 13 de diciembre de 2026 al 2 de enero de 2027, tiene veinte juegos distintos por bloque. Hay casos de detectives, constelaciones, rutas de coste mínimo, lógica de declaraciones, probabilidad condicionada, juegos de palabras, memoria y estrategia. Cada bloque incluye dos retos fáciles, cinco medios, nueve difíciles y cuatro muy difíciles. Se muestran cuatro soluciones por bloque, siempre después del reloj. La web permite comprobar cualquier respuesta tras jugar.
+El catálogo anterior, usado del 13 de diciembre de 2026 al 2 de enero de 2027, tiene veinte juegos distintos por bloque. Hay casos de detectives, constelaciones, rutas de coste mínimo, lógica de declaraciones, probabilidad condicionada, juegos de palabras, memoria y estrategia. Cada bloque incluye dos retos fáciles, cinco medios, nueve difíciles y cuatro muy difíciles. Al volver a generar estos vídeos se aplica el mismo cierre sin soluciones.
 
 La voz masculina **A2 Continua** presenta el problema. A continuación hay 30 segundos completos para resolverlo y un cierre que invita a comentar y seguir la cuenta. Las locuciones se generaron con Qwen3-TTS y una referencia sintética propia. `relatos.zip` incluye 21 presentaciones, cuatro cierres y su índice con guiones y huellas SHA-256. El montaje diario no descarga modelos ni requiere una API de pago. Cada nuevo guion requiere grabar y validar su locución. Para reproducir las fechas anteriores se conservan el generador y el banco de audio anteriores.
 

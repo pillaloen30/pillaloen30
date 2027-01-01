@@ -1,12 +1,16 @@
 """Datos del reto diario y empaquetado de GitHub Pages."""
 
 import argparse
+import hashlib
+import re
+import unicodedata
 import json
 import random
 import shutil
 from datetime import date
 from pathlib import Path
 
+COMMENT_PROMPT = "Déjalo en los comentarios."
 ROOT = Path(__file__).resolve().parent
 FIRST_DAY = date(2026, 11, 29)
 HARDER_FROM = date(2026, 12, 4)
@@ -53,7 +57,7 @@ def legacy_challenge(day):
     data = {"number": number, "date": day.isoformat(), "difficulty": "DIFÍCIL"}
     harder = day >= HARDER_FROM
     if harder:
-        data["show_solution"] = number % 4 == 0
+        data["show_solution"] = False
 
     if number % 3 == 1:
         if harder:
@@ -149,6 +153,25 @@ def legacy_challenge(day):
     }
 
 
+def public_item(item):
+    """Publicar las pistas y un comprobante, nunca la respuesta o el razonamiento."""
+    public = {k:v for k,v in item.items() if k not in ("solution","answer","explanation","board")}
+    if item["type"] == "story":
+        value = str(item["solution"])
+        # En las historias las pistas están en el WebP, no en el JSON.
+        if not public["choices"] and item["scene"] == "cine":
+            public["choices"] = item["board"]["names"]
+        elif not public["choices"] and item["scene"] == "carrera":
+            public["choices"] = [row[0] for row in item["board"]["rows"]]
+    else:
+        value = str(item["answer"])
+    value = unicodedata.normalize("NFD",value.lower())
+    value = re.sub(r"[\u0300-\u036f\s€]", "", value)
+    value = re.sub(r"^0(?=\d:)", "", value)
+    public["check"] = hashlib.sha256((item["date"]+"|"+value).encode()).hexdigest()
+    return public
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--date", type=date.fromisoformat, required=True)
@@ -179,7 +202,7 @@ def main():
         render_video(item, media / filename, args.preview, args.voice_model)
     item["video"] = f"./videos/{filename}"
     (args.output / "reto.json").write_text(
-        json.dumps(item, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+        json.dumps(public_item(item), ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
     )
 
 

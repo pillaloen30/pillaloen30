@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from actualizar_voz import eligible, replace, refresh
-from reto import challenge, legacy_challenge
+from reto import challenge, legacy_challenge, public_item, COMMENT_PROMPT
 from voz_a2 import narrate, parts
 from relatos import VERSION, TITULOS, tracks, load, mix, FPS, SR, overlay
 from casos import START, CAT, LEVELS, CODES, score, rotations, ABCD, story
@@ -86,7 +86,7 @@ class A2Tests(unittest.TestCase):
     @patch("actualizar_voz.buffer.api")
     def test_missing_or_duplicate(self, api, matches):
         day = date(2026, 12, 13)
-        data = challenge(day) | dict(
+        data = public_item(challenge(day)) | dict(
             voice_version=VERSION, narrated=True, video=f"./videos/reto-{day}.mp4"
         )
         args = ("org", {"service": "instagram", "id": "test"}, data, "a" * 64, "https://example.org")
@@ -125,7 +125,7 @@ class A2Tests(unittest.TestCase):
                 entries.append(dict(story(day), number=(day-date(2026,11,29)).days+1))
             self.assertEqual(set(CAT), {q["scene"] for q in entries})
             self.assertEqual(Counter(q["difficulty"] for q in entries), dict(zip(LEVELS, [2, 5, 9, 4])))
-            self.assertEqual(4, sum(q["show_solution"] for q in entries))
+            self.assertFalse(any(q["show_solution"] for q in entries))
             for q in entries:
                 self.assertEqual(json.loads(json.dumps(q)), q)
                 self.assertTrue(q["solution"])
@@ -168,6 +168,13 @@ class A2Tests(unittest.TestCase):
                     self.assertGreater(start / FPS, len(a) / SR)
                     self.assertEqual(stop - start, 30 * FPS)
                     self.assertGreater((total - stop) / FPS, len(b) / SR)
+                    self.assertEqual(ending, "comentarios")
+                    with patch("escenas.Stage.txt") as txt:
+                        stale = item | {"show_solution": True, "solution":"SPOILER", "explanation":"SPOILER"}
+                        overlay(board.copy(), stale, key, total-1, start, stop, a)
+                        lines = [call.args[2] for call in txt.call_args_list]
+                        self.assertIn(COMMENT_PROMPT, lines)
+                        self.assertFalse(any("SPOILER" in str(line) for line in lines))
                     for frame in (0, start - 1, start, stop - 1, stop, total - 1):
                         self.assertEqual(
                             overlay(board.copy(), item, key, frame, start, stop, a).size, (720, 1280)
@@ -184,9 +191,12 @@ class ExtremeTests(unittest.TestCase):
         for block in range(3):
             batch = [challenge(extremo.START + timedelta(days=10*block+i)) for i in range(10)]
             self.assertEqual({q["scene"] for q in batch},set(extremo.CATALOG))
-            self.assertEqual(sum(q["show_solution"] for q in batch),2)
+            self.assertFalse(any(q["show_solution"] for q in batch))
             for q in batch:
                 self.assertEqual(q["difficulty"],"EXTREMO")
+                self.assertIn(COMMENT_PROMPT, caption_for(public_item(q)))
+                self.assertFalse({"solution","explanation","board","answer"} & public_item(q).keys())
+                self.assertEqual(tracks(q)[1], "comentarios")
                 self.assertEqual(q,json.loads(json.dumps(q)))
                 self.assertTrue(q["solution"])
                 self.assertTrue(not q["choices"] or q["choices"].count(q["solution"]) == 1)
@@ -209,8 +219,8 @@ class ExtremeTests(unittest.TestCase):
             return abs(gap)==1 if "junto" in words else gap>0
 
         sets = [{p for p in orders if fits(p,rule)} for rule in board["rows"]]
-        self.assertEqual(set.intersection(*sets),{tuple(board["order"])})
-        self.assertEqual(board["order"][board["seat"]],item["solution"])
+        (only_order,) = set.intersection(*sets)
+        self.assertEqual(only_order[board["seat"]],item["solution"])
         for i in range(6):
             remaining = set.intersection(*(sets[:i]+sets[i+1:]))
             self.assertGreater(len({p[board["seat"]] for p in remaining}),1)

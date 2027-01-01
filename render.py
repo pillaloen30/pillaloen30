@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from reto import COLORS, SHAPES
+from reto import COLORS, SHAPES, COMMENT_PROMPT
 
 WIDTH, HEIGHT = 720, 1280
 FPS, DURATION, REVEAL = 30, 30, 25
@@ -59,9 +59,6 @@ def closing_question(item):
         "sequence": "¿Qué número pusiste?",
         "memory": "¿Cuál cambió?",
     }[item["type"]]
-
-
-COMMENT_PROMPT = "Déjalo en los comentarios."
 
 
 def symbol(draw, name, x, y, size, color):
@@ -203,9 +200,8 @@ def video_frame(posters, item, second, cue_times=None):
     cue_times = cue_times or {}
     look_seconds = item.get("look_seconds", 6)
     ending = second >= REVEAL
-    show_solution = item.get("show_solution", True)
     if ending:
-        phase = "answer" if show_solution else "solve"
+        phase = "solve"
     elif item["type"] == "memory" and second < look_seconds:
         phase = "look"
     elif item.get("after") and second < look_seconds + .55:
@@ -218,7 +214,7 @@ def video_frame(posters, item, second, cue_times=None):
         write(draw, "¡TIEMPO!", (52, 968), 56, LIME)
         if second >= cue_times.get("question", REVEAL):
             fitted(draw, closing_question(item), (54, 1043), 29, 545, WHITE)
-        if "show_solution" in item and second >= cue_times.get("comments", REVEAL):
+        if second >= cue_times.get("comments", REVEAL):
             fitted(draw, COMMENT_PROMPT, (54, 1085), 27, 545, LIME)
         return picture
     rest = max(0, math.ceil(REVEAL - second))
@@ -233,7 +229,7 @@ def video_frame(posters, item, second, cue_times=None):
     if phase == "look":
         cue = "PARA MEMORIZAR"
     elif rest <= 5:
-        cue = "PARA LA SOLUCIÓN" if show_solution else "PARA RESPONDER"
+        cue = "PARA RESPONDER"
     elif item.get("hint") and second >= cue_times.get("hint", look_seconds if item.get("after") else 10):
         cue = item["hint"]
     elif rest <= 14:
@@ -391,8 +387,6 @@ def render_video(item, output, preview=False, voice_model=None):
         raise SystemExit("Instala FFmpeg y comprueba que ffmpeg está en el PATH.")
     base = background()
     phases = ("look", "mask", "solve")
-    if item.get("show_solution", True):
-        phases += ("answer",)
     posters = {phase: poster(base, item, phase) for phase in phases}
     if preview:
         phase = "look" if item["type"] == "memory" else "solve"

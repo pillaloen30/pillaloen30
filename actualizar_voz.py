@@ -9,7 +9,7 @@ from urllib.request import urlopen
 from urllib.parse import urljoin
 
 import buffer_post as buffer
-from reto import challenge
+from reto import challenge, public_item
 from relatos import VERSION
 
 FIELDS = "id text status schedulingType dueAt externalLink assets { type source }"
@@ -86,7 +86,7 @@ def verify_file(url, digest):
 def refresh(org, channel, item, digest, site):
     now = datetime.now(buffer.MADRID)
     day = date.fromisoformat(item["date"])
-    expected = challenge(day)
+    expected = public_item(challenge(day))
     if (
         item.get("voice_version") != VERSION
         or not item.get("narrated")

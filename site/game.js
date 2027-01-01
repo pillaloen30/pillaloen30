@@ -13,6 +13,12 @@ let startTime;
 let phase;
 let result;
 
+async function matchesAnswer(value) {
+  const data = new TextEncoder().encode(challenge.date + "|" + value);
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+  return Array.from(bytes, b=>b.toString(16).padStart(2,"0")).join("") === challenge.check;
+}
+
 function setPhase(next) {
   phase = next;
   elements.play.replaceChildren();
@@ -40,13 +46,12 @@ function setPhase(next) {
     }
     if (pickCell) {
       tile.addEventListener("click", () => finish(index));
-      tile.classList.toggle("correct", finished && index === challenge.answer);
     }
     board.append(tile);
   });
   if (sequence) {
     const empty = makeTile("", "", false);
-    empty.textContent = finished ? challenge.choices[challenge.answer] : "?";
+    empty.textContent = "?";
     board.append(empty);
   }
   elements.play.append(board);
@@ -55,7 +60,6 @@ function setPhase(next) {
     choices.className = "board";
     challenge.choices.forEach((shape, index) => {
       const choice = makeTile(shape, "ABCD"[index], !finished);
-      choice.classList.toggle("correct", finished && index === challenge.answer);
       choice.addEventListener("click", () => finish(index));
       choices.append(choice);
     });
@@ -85,15 +89,15 @@ function makeTile(shape, label, clickable) {
   return tile;
 }
 
-function finish(guess) {
+async function finish(guess) {
   if (!["solve", "look", "mask"].includes(phase)) return;
   clearInterval(timer);
   const elapsed = (performance.now() - startTime) / 1000;
   const seconds = Math.min(secondsToPlay, Math.ceil(elapsed));
-  const won = guess === challenge.answer && elapsed < secondsToPlay;
-  elements.feedback.textContent = won
-    ? `¡Lo pillaste en ${seconds} s! La respuesta era ${challenge.solution}.`
-    : `La respuesta era ${challenge.solution}.`;
+  phase = "checking";
+  const won = guess !== null && elapsed < secondsToPlay && await matchesAnswer(guess);
+  elements.feedback.textContent = (won ? `¡Lo pillaste en ${seconds} s! ` :
+    elapsed >= secondsToPlay ? "¡Tiempo! " : "Casi. ") + "Déjalo en los comentarios.";
   result = won ? `Lo pillé en ${seconds} s` : "¿Tú lo pillas?";
   elements.seconds.textContent = Math.max(0, secondsToPlay - Math.ceil(elapsed));
   setPhase("done");

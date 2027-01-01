@@ -215,6 +215,11 @@ def publish_existing(post_id, label):
 def caption_for(item):
     mode = item["type"]
     if mode == "story":
+        # Mantener la identidad de las entradas antiguas ya programadas.
+        if item.get("extreme"):
+            from reto import COMMENT_PROMPT
+            return "\n\n".join((item["opening"], COMMENT_PROMPT,
+                                 "#PillaloEn30 #Acertijos #"+item["tag"]))
         invitations = ("¿Qué pista te dio la respuesta? Cuéntalo en los comentarios.",
                        "Deja tu respuesta y el razonamiento en los comentarios.",
                        "¿Te ha bastado con 30 segundos? Deja tu respuesta abajo.",

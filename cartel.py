@@ -1,7 +1,7 @@
 """Escenografía vertical de la edición extrema. El recorte 34,292–669,968 es jugable."""
 import math
 from PIL import Image
-from escenas import Stage, font
+from escenas import Stage
 
 WHITE = "#FFFBEF"
 LIME = "#D2FF59"
@@ -294,29 +294,6 @@ def overlay(v,it,t,start,stop,subtitle=None):
             v.box(178+15*j,1027-h/2,10,h,color if seconds>j else "#343048",3)
         v.path([(178,1066),(178+14.83*seconds,1066)],color,3)
     else:
-        u = t-stop
-        if it["show_solution"]:
-            if it["scene"] == "cine":
-                v.box(60,437,562,48,INK,6)
-                for i,name in enumerate(it["board"]["order"]):
-                    col = LIME if i == it["board"]["seat"] else WHITE
-                    v.txt(101+i*80,462,name,26,col,74)
-            v.txt(CX,1007,"Solución   " + it["solution"],35,LIME,565)
-            if it["scene"] == "cine":
-                v.txt(CX,1064,"¿Qué pista te dio la respuesta?",26,WHITE,562)
-                return v.im
-            words = it["explanation"].split()
-            rows = [""]
-            for word in words:
-                candidate = (rows[-1]+" "+word).strip()
-                if font(23).getlength(candidate) > 558:
-                    rows.append(word)
-                else:
-                    rows[-1] = candidate
-            for i,line in enumerate(rows):
-                v.txt(CX,1055+i*32,line,23,WHITE,562)
-        else:
-            v.txt(CX,1018,"¡Tiempo!" if u < 1.4 else "¿Cómo lo has resuelto?",36,a,560)
-            if u > 1.4:
-                v.txt(CX,1072,"Comenta tu respuesta y sígueme",28,WHITE,563)
+        from relatos import closing_overlay
+        closing_overlay(v, t-stop, CX, a)
     return v.im
