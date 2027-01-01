@@ -201,6 +201,8 @@ def overlay(im, it, k, frame, start, stop, a):
         n = int((t - 0.10) * SR)
         power = 0 if n < 0 or n >= len(a) else min(1, np.std(a[n : n + 2100]) * 4)
         subs = TITULOS[k]
+        if it.get("extreme") and k == "cine":
+            subs = [subs[0], "Siete personas, siete butacas.", subs[2]]
         cuts = {
             "caja": [0, 1.84, 5.08, 7.16, 10.36],
             "caja2": [0, 2.13, 4.52, 7.85, 10.12],
@@ -229,6 +231,9 @@ def overlay(im, it, k, frame, start, stop, a):
             for i, s in enumerate(cuts.get(k, [start / FPS * i / len(subs) for i in range(len(subs))]))
             if t >= s
         )
+        if it.get("extreme"):
+            from cartel import overlay as extreme_overlay
+            return extreme_overlay(v, it, t, start/FPS, stop/FPS, subs[i])
         v.txt(350, 1015, subs[i], 30, C, 585)
         meter(v, 1070, t, power, accent)
         if k.startswith("caja") and i in (2, 3):
@@ -236,6 +241,9 @@ def overlay(im, it, k, frame, start, stop, a):
             v.box(76, 597 + 60 * j, 6, 44, "#be412c", 2)
         if k == "astro" and i == 1:
             v.box(215, 298, 270, 239, None, 22, G, 3)
+    elif it.get("extreme"):
+        from cartel import overlay as extreme_overlay
+        return extreme_overlay(v, it, t, start/FPS, stop/FPS)
     elif frame < stop:
         left = (stop - frame) / FPS
         meter(v, 1045, t, 0.34 + max(0, 6 - left) * 0.13, accent, left)

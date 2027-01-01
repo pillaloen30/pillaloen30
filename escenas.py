@@ -104,6 +104,9 @@ def backdrop(k):
 
 
 def base(item, phase="solve"):
+    if item.get("extreme"):
+        from cartel import base as extreme_base
+        return extreme_base(item)
     k = item["scene"]
     d = item["board"]
     accent = palette(k)[2]

@@ -47,11 +47,21 @@ const examples={
   isla:"I es izquierda. D es derecha. Usa la orientación del barco.",
   ventana:"La imagen cambiará. Escribe la casilla de la nueva luz."
 };
+function equalAnswer(guess) {
+ const given=normalize(guess), expected=normalize(challenge.solution);
+ if(challenge.extreme && challenge.scene==="urna"){
+    const fraction=/^(\d{1,7})\/(\d{1,7})$/.exec(given);
+    if(!fraction || Number(fraction[2])===0) return false;
+    const [a,b]=expected.split("/").map(Number);
+    return Number(fraction[1])*b===Number(fraction[2])*a;
+ }
+ return given===expected;
+}
 function done(guess){
  if(phase!=="active") return;
  clearInterval(timer);phase="over";
  const age=(performance.now()-startTime)/1000;
- const correct=age<30 && guess!==null && normalize(guess)===normalize(challenge.solution);
+ const correct=age<30 && guess!==null && equalAnswer(guess);
  elements.seconds.textContent=Math.max(0,30-Math.floor(age));
  const answer=challenge.solution;
  elements.feedback.textContent=(correct?"¡Lo pillaste! ":age>=30?"¡Tiempo! ":"Casi. ")+ "Respuesta · "+answer+". "+(challenge.explanation||"");
@@ -78,7 +88,9 @@ function begin(){
     const entry=document.createElement("input");entry.required=true;entry.maxLength=20;
     entry.setAttribute("aria-label","Tu respuesta");entry.autocomplete="off";
     entry.placeholder=["metro","espejo"].includes(challenge.scene)?"hh:mm":challenge.scene==="caja"?"Clave":"Respuesta";
-    if(["caja","tinta","serie","puente","ruta","fichas","balanza","cafe"].includes(challenge.scene))entry.inputMode="numeric";
+    if(challenge.extreme && challenge.scene==="fichas")entry.placeholder="Fila y cantidad, p. ej. B2";
+    else if(challenge.extreme && challenge.scene==="urna")entry.placeholder="Fracción, p. ej. 2/5";
+    else if(["caja","tinta","serie","puente","ruta","fichas","balanza","cafe"].includes(challenge.scene))entry.inputMode="numeric";
     const button=document.createElement("button");button.textContent="Comprobar";
     form.append(entry,button);
     form.onsubmit=event=>{event.preventDefault();if(entry.value.trim())done(entry.value)};
@@ -108,7 +120,7 @@ try{
  challenge=await response.json();
  elements.title.textContent=challenge.label;
  elements.edition.textContent=challenge.difficulty;
- elements.instruction.textContent=challenge.prompt+" "+(examples[challenge.scene]||"");
+ elements.instruction.textContent=challenge.prompt+(challenge.extreme?"":" "+(examples[challenge.scene]||""));
  scene.alt=challenge.prompt;
  go.hidden=false;elements.watch.href=challenge.video;elements.watch.hidden=false;
  const pre=new Image();pre.src="./tablero-solve.webp";

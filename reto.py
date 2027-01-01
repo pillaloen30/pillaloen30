@@ -36,6 +36,9 @@ def first_challenge(day, rng):
 
 def challenge(day):
     number = max(1, (day - FIRST_DAY).days + 1)
+    import extremo
+    if day >= extremo.START:
+        return dict(extremo.edition(day), number=number, date=day.isoformat())
     from casos import START, story
     if day >= START:
         return dict(story(day), number=number, date=day.isoformat())
